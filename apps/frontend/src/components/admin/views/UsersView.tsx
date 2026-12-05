@@ -16,6 +16,7 @@ import { fetchAllUsers, fetchUserById } from '../../../services/adminService';
 import { User } from '../../../types/auth';
 import { useBreakpoint } from '../../../hooks/useBreakpoint';
 import { CandidateDetailView } from './CandidateDetailView';
+import { FreeTrialSettingsCard } from '../FreeTrialSettingsCard';
 
 export function UsersView() {
   const { isMobile, isTabletOrBelow } = useBreakpoint();
@@ -183,6 +184,9 @@ export function UsersView() {
           <span>{successMsg}</span>
         </div>
       )}
+
+      {/* How long new students get every Pro feature for free */}
+      <FreeTrialSettingsCard />
 
       {/* Analytics Metric Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 165px), 1fr))', gap: 12, marginBottom: 24 }}>

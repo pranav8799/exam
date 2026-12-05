@@ -4,9 +4,12 @@ from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.db.models.site_settings import (
+    DEFAULT_FREE_TRIAL_DAYS,
     DEFAULT_SIMILAR_QUESTIONS_LIMIT,
     DEFAULT_THEME,
+    MAX_FREE_TRIAL_DAYS,
     MAX_SIMILAR_QUESTIONS_LIMIT,
+    MIN_FREE_TRIAL_DAYS,
     MIN_SIMILAR_QUESTIONS_LIMIT,
     SINGLETON_ID,
     SiteSettings,
@@ -14,6 +17,7 @@ from app.db.models.site_settings import (
 from app.schemas.site_settings import ALLOWED_THEMES
 
 SIMILAR_LIMIT_CACHE_KEY = "ep:site_settings:similar_questions_limit"
+FREE_TRIAL_DAYS_CACHE_KEY = "ep:site_settings:free_trial_days"
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +34,7 @@ class SiteSettingsService:
                         id BIGINT PRIMARY KEY,
                         theme_name VARCHAR(50) NOT NULL DEFAULT 'crimson',
                         similar_questions_limit INTEGER NOT NULL DEFAULT 6,
+                        free_trial_days INTEGER NOT NULL DEFAULT 7,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         updated_by_id BIGINT REFERENCES users(id) ON DELETE SET NULL
                     );
@@ -122,8 +127,8 @@ class SiteSettingsService:
         now = datetime.now(timezone.utc)
         await self.session.execute(
             text("""
-                INSERT INTO site_settings (id, theme_name, similar_questions_limit, updated_at, updated_by_id)
-                VALUES (:id, :theme_name, :limit, :updated_at, :updated_by_id)
+                INSERT INTO site_settings (id, theme_name, similar_questions_limit, free_trial_days, updated_at, updated_by_id)
+                VALUES (:id, :theme_name, :limit, :days, :updated_at, :updated_by_id)
                 ON CONFLICT (id) DO UPDATE
                     SET similar_questions_limit = EXCLUDED.similar_questions_limit,
                         updated_at              = EXCLUDED.updated_at,
@@ -133,6 +138,7 @@ class SiteSettingsService:
                 "id": SINGLETON_ID,
                 "theme_name": DEFAULT_THEME,
                 "limit": limit,
+                "days": DEFAULT_FREE_TRIAL_DAYS,
                 "updated_at": now,
                 "updated_by_id": updated_by_id,
             },
@@ -145,6 +151,64 @@ class SiteSettingsService:
         from app.cache import get_cache
         await get_cache().delete_pattern("*questions:similar*")
         return {"similar_questions_limit": limit, "updated_at": now}
+
+    async def get_free_trial_days(self) -> int:
+        """Days after sign-up a student gets every Pro feature. Falls back to the default on any error,
+        so access checks never fail because of this setting."""
+        from app.cache import get_cache
+        cache = get_cache()
+        cached = await cache.get(FREE_TRIAL_DAYS_CACHE_KEY)
+        if isinstance(cached, int):
+            return cached
+        try:
+            row = (await self.session.execute(
+                text("SELECT free_trial_days FROM site_settings WHERE id = :id"), {"id": SINGLETON_ID}
+            )).first()
+        except Exception as e:
+            logger.warning(f"Could not read free_trial_days, using default: {e}")
+            await self.session.rollback()
+            row = None
+        days = int(row[0]) if row and row[0] is not None else DEFAULT_FREE_TRIAL_DAYS
+        days = max(MIN_FREE_TRIAL_DAYS, min(MAX_FREE_TRIAL_DAYS, days))
+        await cache.set(FREE_TRIAL_DAYS_CACHE_KEY, days, ttl_seconds=3600)
+        return days
+
+    async def get_free_trial_settings(self) -> dict:
+        days = await self.get_free_trial_days()
+        try:
+            row = (await self.session.execute(
+                text("SELECT updated_at FROM site_settings WHERE id = :id"), {"id": SINGLETON_ID}
+            )).first()
+        except Exception:
+            await self.session.rollback()
+            row = None
+        return {"free_trial_days": days, "updated_at": row[0] if row else None}
+
+    async def set_free_trial_days(self, days: int, updated_by_id: int) -> dict:
+        if not MIN_FREE_TRIAL_DAYS <= days <= MAX_FREE_TRIAL_DAYS:
+            raise ValueError(f"free_trial_days must be between {MIN_FREE_TRIAL_DAYS} and {MAX_FREE_TRIAL_DAYS}")
+        now = datetime.now(timezone.utc)
+        await self.session.execute(
+            text("""
+                INSERT INTO site_settings (id, theme_name, similar_questions_limit, free_trial_days, updated_at, updated_by_id)
+                VALUES (:id, :theme_name, :limit, :days, :updated_at, :updated_by_id)
+                ON CONFLICT (id) DO UPDATE
+                    SET free_trial_days = EXCLUDED.free_trial_days,
+                        updated_at      = EXCLUDED.updated_at,
+                        updated_by_id   = EXCLUDED.updated_by_id;
+            """),
+            {
+                "id": SINGLETON_ID, "theme_name": DEFAULT_THEME, "limit": DEFAULT_SIMILAR_QUESTIONS_LIMIT,
+                "days": days, "updated_at": now, "updated_by_id": updated_by_id,
+            },
+        )
+        await self.session.commit()
+
+        from app.cache import get_cache
+        from app.cache.helpers import invalidate_site_settings_cache
+        await invalidate_site_settings_cache()
+        await get_cache().delete(FREE_TRIAL_DAYS_CACHE_KEY)
+        return {"free_trial_days": days, "updated_at": now}
 
     async def set_theme(self, theme_name: str, updated_by_id: int) -> SiteSettings:
         if theme_name not in ALLOWED_THEMES:

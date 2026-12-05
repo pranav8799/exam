@@ -1,0 +1,143 @@
+---
+/**
+ * "Exams we cover": one card per exam page, with live paper counts from the backend when it answers.
+ * Used on the home page and the /exams page. Rendered on the server, so counts stay current.
+ * On the home page (`marquee`) the cards scroll right to left in a loop and pause on hover or focus;
+ * the /exams page shows them as a grid. "Practise free" opens the exam's PYQ practice page.
+ */
+import { getCollection } from 'astro:content';
+import { api, type ExamCoverage } from '../lib/api';
+
+interface Props {
+  /** Show the section header (the /exams page has its own) */
+  heading?: boolean;
+  /** Heading level for the cards */
+  cardHeading?: 'h2' | 'h3';
+  /** Scroll the cards right to left instead of a grid (home page) */
+  marquee?: boolean;
+}
+const { heading = true, cardHeading = 'h3', marquee = false } = Astro.props;
+const CardHeading = cardHeading;
+
+const exams = (await getCollection('exams')).sort((a, b) => a.data.order - b.data.order);
+
+let coverage: ExamCoverage[] = [];
+let totalQuestions = 0;
+try {
+  const res = await api.examCoverage();
+  coverage = res.exams;
+  totalQuestions = res.total_questions;
+} catch (err) {
+  console.error('exams section: could not load coverage', err);
+}
+const coverageFor = (code?: string) => (code ? coverage.find((c) => c.code === code) : undefined);
+const years = (c: ExamCoverage) =>
+  c.first_year && c.last_year ? (c.first_year === c.last_year ? String(c.first_year) : `${c.first_year}–${c.last_year}`) : null;
+const fmt = (n: number) => n.toLocaleString('en-IN');
+// The marquee loops by sliding one full copy of the cards; the second copy is hidden from assistive tech.
+const copies = marquee ? [false, true] : [false];
+// Seconds per card keeps the speed the same however many exams there are.
+const duration = Math.max(20, exams.length * 7);
+---
+
+<section id="exams" class="landing-section-padding mk-exams" aria-labelledby={heading ? 'exams-heading' : undefined}>
+  <div class="landing-container" style="max-width:1180px">
+    {heading && (
+      <div class="mk-exams-head">
+        <div class="section-label" style="justify-content:center">Exams We Cover</div>
+        <h2 id="exams-heading" class="section-heading" style="font-weight:800;color:var(--text-main);margin-bottom:12px">
+          Practise for Your Exam
+        </h2>
+        <p class="section-subheading" style="color:var(--text-muted);max-width:560px;margin:0 auto">
+          Real previous year papers for UPSC and State PSC exams{totalQuestions > 0 && <>, with <b style="color:var(--text-main)">{fmt(totalQuestions)} questions</b> and full solutions</>}. Pick an exam to see its pattern, syllabus and free practice.
+        </p>
+      </div>
+    )}
+
+    <div class={marquee ? 'mk-exams-marquee' : undefined}>
+      <div class={marquee ? 'mk-exams-track' : 'mk-exams-grid'} style={marquee ? `--mk-duration:${duration}s` : undefined}>
+        {copies.map((isCopy) =>
+          exams.map((e) => {
+            const c = coverageFor(e.data.examCode);
+            const yr = c ? years(c) : null;
+            return (
+              <article class="mk-card mk-exam" aria-hidden={isCopy ? 'true' : undefined}>
+                <div class="mk-exam-top">
+                  <span class="mk-exam-icon" aria-hidden="true">{e.data.icon}</span>
+                  <span class="mk-exam-short">{e.data.shortName}</span>
+                </div>
+                <CardHeading class="mk-exam-name">{e.data.name}</CardHeading>
+                {c && (
+                  <ul class="mk-exam-stats" aria-label={`${e.data.shortName} on ExamPlanner`}>
+                    <li><b>{c.papers}</b> {c.papers === 1 ? 'paper' : 'papers'}</li>
+                    {yr && <li><b>{yr}</b></li>}
+                    <li><b>{fmt(c.questions)}</b> questions</li>
+                  </ul>
+                )}
+                <p class="mk-exam-desc">{e.data.description}</p>
+                <div class="mk-exam-actions">
+                  <a href={`/exams/${e.id}`} class="mk-exam-link" tabindex={isCopy ? -1 : undefined}>Pattern &amp; syllabus →</a>
+                  <a href={`/practice/${e.id}`} class="btn btn-primary touch-target mk-exam-btn" tabindex={isCopy ? -1 : undefined}>Practise free</a>
+                </div>
+              </article>
+            );
+          }),
+        )}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .mk-exams { background: var(--bg-card); }
+  .mk-exams-head { text-align: center; margin-bottom: 44px; }
+  .mk-exams-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; }
+
+  /* Home page: cards slide right to left; the track holds two copies and moves by one copy (-50%). */
+  .mk-exams-marquee {
+    overflow: hidden; padding: 8px 0 16px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  }
+  .mk-exams-track {
+    display: flex; gap: 20px; width: max-content;
+    animation: mk-exams-scroll var(--mk-duration, 40s) linear infinite;
+  }
+  .mk-exams-track .mk-exam { width: min(320px, 78vw); flex-shrink: 0; }
+  .mk-exams-marquee:hover .mk-exams-track,
+  .mk-exams-marquee:focus-within .mk-exams-track { animation-play-state: paused; }
+  @keyframes mk-exams-scroll {
+    from { transform: translateX(0); }
+    /* half the track plus half a gap, so the copy lands exactly where the first card started */
+    to { transform: translateX(calc(-50% - 10px)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mk-exams-marquee { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+    .mk-exams-track { animation: none; }
+    .mk-exams-track .mk-exam[aria-hidden='true'] { display: none; }
+  }
+
+  .mk-exam {
+    padding: 22px; border-radius: 16px; display: flex; flex-direction: column; gap: 12px;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .mk-exam:hover { transform: translateY(-4px); border-color: var(--accent-primary); box-shadow: 0 14px 28px rgba(var(--primary-red-rgb), 0.08); }
+  .mk-exam-top { display: flex; align-items: center; gap: 12px; }
+  .mk-exam-icon {
+    width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 24px;
+    background: var(--bg-subtle); border: 1px solid var(--border-color);
+  }
+  .mk-exam-short { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--primary-red); }
+  .mk-exam-name { font-size: 17px; font-weight: 800; color: var(--text-main); margin: 0; line-height: 1.35; }
+  .mk-exam-stats { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .mk-exam-stats li {
+    font-size: 12.5px; color: var(--text-muted); padding: 4px 10px; border-radius: 999px;
+    background: var(--bg-subtle); border: 1px solid var(--border-color);
+  }
+  .mk-exam-stats b { color: var(--text-main); font-weight: 700; }
+  .mk-exam-desc { font-size: 13.5px; color: var(--text-muted); line-height: 1.55; margin: 0; flex: 1; }
+  .mk-exam-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+  .mk-exam-link { font-size: 14px; font-weight: 700; color: var(--accent-primary); text-decoration: none; }
+  .mk-exam-link:hover { text-decoration: underline; }
+  .mk-exam-btn { padding: 10px 18px; font-size: 14px; }
+</style>

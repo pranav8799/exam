@@ -362,6 +362,33 @@ async def get_speed_and_negative_trend(
     return await speed_and_negative_marking(session, current_user.id, max(2, min(limit, 50)))
 
 
+@router.get("/question-bank/subjects", summary="Published questions per subject (dashboard donut)")
+async def get_question_bank_subjects(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """{"total": n, "subjects": [{"subject", "count"}]}, largest first."""
+    from app.services.dashboard_charts_service import question_bank_by_subject
+    return await question_bank_by_subject(session)
+
+
+@router.get("/questions/{question_id}/answer-distribution", summary="How everyone answered a question you have answered")
+async def get_question_answer_distribution(
+    question_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Share of students picking each option, which is correct, and the share who got it right.
+
+    403 until the caller has answered the question themselves (submitted in a test or on the practice page).
+    """
+    from app.services.dashboard_charts_service import question_answer_distribution
+    try:
+        return await question_answer_distribution(session, current_user.id, question_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
 @router.get("/subject-performance", summary="Get Subject-Wise Accuracy & Performance Metrics")
 async def get_user_subject_performance(
     current_user: User = Depends(get_current_user),

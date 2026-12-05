@@ -3,6 +3,7 @@ title: UPSC CSE Exam Pattern, Syllabus & PYQ Practice
 description: UPSC CSE exam pattern, Prelims and Mains syllabus, eligibility and marking scheme, with free practice on previous year questions (PYQs) and smart mock tests.
 name: UPSC Civil Services Examination
 shortName: UPSC CSE
+examCode: upsccse
 practiceExam: UPSC Civil Services Examination
 icon: 🏛️
 order: 1

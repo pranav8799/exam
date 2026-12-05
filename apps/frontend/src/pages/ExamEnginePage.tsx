@@ -54,6 +54,8 @@ import {
 // re-rendering it, which otherwise makes scrolling a question stutter on phones.
 const MemoExamQuestionCard = React.memo(ExamQuestionCard);
 
+const PALETTE_COLLAPSED_KEY = 'examplanner.examPaletteCollapsed';
+
 export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
   const { examId, attemptId: paramAttemptId } = useParams();
   const navigate = useNavigate();
@@ -91,6 +93,17 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isRevealing, setIsRevealing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Desktop question-review panel can be folded into a slim rail; the choice carries over to the next test
+  const [isPaletteCollapsed, setIsPaletteCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem(PALETTE_COLLAPSED_KEY) === '1'; } catch { return false; }
+  });
+  const togglePaletteCollapsed = useCallback(() => {
+    setIsPaletteCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(PALETTE_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable */ }
+      return next;
+    });
+  }, []);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('signup');
@@ -1510,7 +1523,9 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
       >
         {/* Center: Question Card Workspace with Collapsible Trigger Button */}
         {(!isTabletOrBelow || mobileTab === 'question') && (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: isTabletOrBelow ? 'auto' : '100%', minHeight: 0, padding: isPYQ ? '0 24px' : 0, boxSizing: 'border-box' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: isTabletOrBelow ? 'auto' : '100%', minHeight: 0, padding: isPYQ ? '0 24px' : 0, boxSizing: 'border-box' }}>
+            {/* PYQ card keeps a readable width and stays centred, so it re-fits as the review panel opens or folds */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, width: '100%', maxWidth: isPYQ && !isTabletOrBelow ? 1100 : undefined, margin: '0 auto' }}>
             {isLoadingQuestion ? (
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#F4F6F8' }}>
                 <Loader2 size={24} className="animate-spin" color="var(--primary-red)" />
@@ -1538,6 +1553,7 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
                 isPYQ={isPYQ}
               />
             ) : null}
+            </div>
           </div>
         )}
 
@@ -1550,6 +1566,8 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
             onSelectQuestion={handleSelectQuestionFromPalette}
             onFilterChange={setPaletteFilter}
             onRevealAnswer={undefined}
+            collapsed={!isTabletOrBelow && isPaletteCollapsed}
+            onToggleCollapsed={isTabletOrBelow ? undefined : togglePaletteCollapsed}
           />
         )}
       </div>

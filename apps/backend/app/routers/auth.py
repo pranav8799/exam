@@ -458,9 +458,14 @@ async def _build_user_out_response(
                 background_tasks.add_task(_sync_student_profile_bg, sync_data)
     
     sub_info = {}
+    trial = {}
+    has_full_access = True
     if current_user.role == UserRole.STUDENT:
+        from app.services import free_plan
         from app.services.user_service import get_subscription_info
         sub_info = await get_subscription_info(session, current_user.id)
+        trial = await free_plan.trial_info(session, current_user)
+        has_full_access = not await free_plan.is_limited(session, current_user)
 
     prep = {}
     if current_user.role == UserRole.STUDENT:
@@ -483,6 +488,10 @@ async def _build_user_out_response(
         phone=current_user.phone,
         subscription_ends_at=sub_info.get("subscription_ends_at"),
         subscription_days_remaining=sub_info.get("subscription_days_remaining"),
+        has_full_access=has_full_access,
+        trial_active=trial.get("active"),
+        trial_ends_at=trial.get("ends_at"),
+        trial_days_remaining=trial.get("days_remaining"),
         admin_permissions=admin_permissions,
         target_exam=prep.get("target_exam"),
         target_year=prep.get("target_year"),

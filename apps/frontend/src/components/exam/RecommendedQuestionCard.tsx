@@ -232,19 +232,6 @@ export function RecommendedQuestionCard({
                 </span>
               );
             })()}
-            <span
-              style={{
-                fontSize: 9.5,
-                fontWeight: 600,
-                padding: '2px 6px',
-                borderRadius: 3,
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--text-muted)',
-                border: '1px solid #E2E8F0',
-              }}
-            >
-              ⏱️ {rec.expected_time_seconds || 60}s
-            </span>
             {Boolean((rec as any).exam_name || (rec as any).source_year) && (
               <span
                 style={{
@@ -258,7 +245,7 @@ export function RecommendedQuestionCard({
                 }}
                 title="Exam and Year"
               >
-                🏛️ {extractCanonicalExamName((rec as any).exam_name) || 'UPSC CSE'}{' '}
+                {extractCanonicalExamName((rec as any).exam_name) || 'UPSC CSE'}{' '}
                 {(rec as any).source_year ? `• ${(rec as any).source_year}` : ''}
               </span>
             )}
@@ -275,7 +262,7 @@ export function RecommendedQuestionCard({
                   marginLeft: 'auto'
                 }}
               >
-                🔥 {(rec as any).similarity_score}% Match
+                {(rec as any).similarity_score}% Match
               </span>
             )}
             <ChevronDown
@@ -307,30 +294,6 @@ export function RecommendedQuestionCard({
                 : `Practice Question ${idx + 1}`;
             })()}
           </div>
-          {Array.isArray((rec as any).match_reasons) && (rec as any).match_reasons.length > 0 && (
-            <div
-              data-testid="match-reason-tags"
-              style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}
-            >
-              {((rec as any).match_reasons as string[]).slice(0, 2).map((reason) => (
-                <span
-                  key={reason}
-                  title={`Matched because: ${reason}`}
-                  style={{
-                    fontSize: 9.5,
-                    fontWeight: 600,
-                    padding: '2px 6px',
-                    borderRadius: 10,
-                    backgroundColor: '#EEF2FF',
-                    color: '#4338CA',
-                    border: '1px solid #C7D2FE',
-                  }}
-                >
-                  🔑 {reason}
-                </span>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Inline Options Dropdown */}

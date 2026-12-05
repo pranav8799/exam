@@ -192,6 +192,33 @@ export async function fetchChallengeOptions(): Promise<ChallengeOptions> {
   }
 }
 
+export interface ChallengeQuestionFilters {
+  exam_type_ids?: number[];
+  years?: number[];
+  subject_names?: string[];
+  difficulty?: string;
+}
+
+/** How many published questions a new challenge with these filters could draw from; null if it couldn't be counted. */
+export async function fetchChallengeQuestionCount(filters: ChallengeQuestionFilters): Promise<number | null> {
+  const params = new URLSearchParams();
+  (filters.exam_type_ids || []).forEach((id) => params.append('exam_type_ids', String(id)));
+  (filters.years || []).forEach((y) => params.append('years', String(y)));
+  (filters.subject_names || []).forEach((n) => params.append('subject_names', n));
+  if (filters.difficulty) params.set('difficulty', filters.difficulty);
+  try {
+    const response = await guardedFetch(`${API_BASE_URL}/challenges/question-count?${params.toString()}`, {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return typeof data?.count === 'number' ? data.count : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listMyChallenges(): Promise<ChallengeSummary[]> {
   const response = await guardedFetch(`${API_BASE_URL}/challenges`, {
     method: 'GET',

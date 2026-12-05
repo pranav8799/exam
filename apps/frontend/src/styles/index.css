@@ -1052,3 +1052,14 @@ input::-ms-clear {
     transform: translateY(0);
   }
 }
+
+/* Practice test: filter dropdowns are read-only once the test has started */
+[data-filters-locked] [data-dropdown-container] > button {
+  cursor: default !important;
+  background-color: var(--bg-subtle) !important;
+  border-color: var(--border-default) !important;
+  box-shadow: none !important;
+}
+[data-filters-locked] [data-dropdown-container] > button > svg {
+  display: none;
+}

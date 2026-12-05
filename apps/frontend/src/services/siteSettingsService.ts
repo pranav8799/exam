@@ -100,3 +100,34 @@ export async function updateSimilarQuestionsSettings(limit: number): Promise<Sim
   }
   return res.json();
 }
+
+export interface FreeTrialSettings {
+  /** Days after sign-up a new student gets every Pro feature; 0 = no trial */
+  free_trial_days: number;
+  min_days: number;
+  max_days: number;
+  updated_at: string | null;
+}
+
+export async function fetchFreeTrialSettings(): Promise<FreeTrialSettings> {
+  const res = await guardedFetch(`${API_BASE_URL}/free-trial`, { headers: getAuthHeader() });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: 'Failed to load the setting' }));
+    throw new Error(errorData.detail || 'Could not load the free trial setting.');
+  }
+  return res.json();
+}
+
+export async function updateFreeTrialSettings(days: number): Promise<FreeTrialSettings> {
+  const res = await guardedFetch(`${API_BASE_URL}/free-trial`, {
+    method: 'PUT',
+    headers: getAuthHeader(),
+    body: JSON.stringify({ free_trial_days: days }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({ detail: 'Failed to save the setting' }));
+    const detail = Array.isArray(errorData.detail) ? errorData.detail[0]?.msg : errorData.detail;
+    throw new Error(detail || 'Could not save the free trial setting.');
+  }
+  return res.json();
+}

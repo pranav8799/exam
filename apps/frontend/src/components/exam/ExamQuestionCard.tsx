@@ -22,6 +22,8 @@ import { ConfidenceSelector } from './ConfidenceSelector';
 import { QuestionSolutionData, QuestionSolutionMarkdownCard } from './QuestionSolutionMarkdownCard';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { ReportQuestionModal } from './ReportQuestionModal';
+import { HowOthersAnswered } from './HowOthersAnswered';
+import { formatExamTag } from '../../utils/examTag';
 import { getLanguageOption } from '../../constants/languages';
 import { useExamText, ExamTextKey } from '../../i18n/examText';
 
@@ -92,6 +94,8 @@ interface ExamQuestionCardProps {
   onPrev?: () => void;
   onNext?: () => void;
   isPYQ?: boolean;
+  /** Phones/tablets: keep Prev / solution / Next pinned under the 60px header while a long solution scrolls. */
+  stickyActions?: boolean;
   solutionData?: QuestionSolutionData | null;
   /** Shown in the bottom action bar only when onConfidenceChange is provided */
   confidence?: ConfidenceLevel | null;
@@ -336,6 +340,7 @@ export function ExamQuestionCard({
   onPrev,
   onNext,
   isPYQ = false,
+  stickyActions = false,
   solutionData,
   confidence = null,
   onConfidenceChange,
@@ -362,7 +367,8 @@ export function ExamQuestionCard({
   const sourceYear =
     (question as any).source_year || (question as any).exam_year || (question as any).year || '';
 
-  const examYearDisplay = [examName, sourceYear].filter(Boolean).join(' ');
+  // e.g. 'UPSCCS (1981)': no paper set, year shown once
+  const examYearDisplay = formatExamTag(examName, sourceYear);
 
   const subjectLabel = (question as any).subject_name || (question as any).subject || '';
 
@@ -504,13 +510,18 @@ export function ExamQuestionCard({
   };
 
   const { isTabletOrBelow, isMobile } = useBreakpoint();
+  // Only where the whole page scrolls (phones/tablets); on desktop the card scrolls inside itself
+  const pinActions = stickyActions && isTabletOrBelow;
+  // On phones confidence sits on its own row; keep it out of the pinned bar so the bar stays one row tall
+  const confidenceAbovePinned = pinActions && isMobile && Boolean(onConfidenceChange);
 
   return (
     <main
       style={{
         flex: 1,
         width: '100%',
-        overflow: 'hidden',
+        // 'clip' looks the same as 'hidden' but, unlike it, still lets the action bar stick on scroll
+        overflow: pinActions ? 'clip' : 'hidden',
         boxSizing: 'border-box',
         backgroundColor: '#F8FAF8',
         display: 'flex',
@@ -1002,18 +1013,38 @@ export function ExamQuestionCard({
             </div>
 
             {/* Action Buttons & Navigation (only rendered when there's something to show) */}
+            {confidenceAbovePinned && onConfidenceChange && (
+              <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid #F1F5F9', display: 'flex', justifyContent: 'center' }}>
+                <ConfidenceSelector
+                  value={confidence}
+                  onChange={onConfidenceChange}
+                  disabled={!selectedOptionId || Boolean(revealResult)}
+                  compact
+                />
+              </div>
+            )}
             {(onPrev || onNext || mode !== 'EXAM' || onConfidenceChange) && (
               <div
                 style={{
-                  marginTop: isMobile ? 16 : 14,
+                  marginTop: confidenceAbovePinned ? 10 : isMobile ? 16 : 14,
                   paddingTop: isMobile ? 14 : 12,
-                  borderTop: '1px solid #F1F5F9',
+                  borderTop: confidenceAbovePinned ? 'none' : '1px solid #F1F5F9',
                   display: 'flex',
                   flexWrap: 'wrap',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: 10,
                   flexShrink: 0,
+                  // Stays under the fixed 60px header while a long solution scrolls past
+                  ...(pinActions && {
+                    position: 'sticky' as const,
+                    top: 60,
+                    zIndex: 20,
+                    paddingTop: 10,
+                    paddingBottom: 10,
+                    backgroundColor: 'var(--bg-card)',
+                    boxShadow: '0 8px 12px -12px rgba(15, 23, 42, 0.35)',
+                  }),
                 }}
               >
                 {/* Left: Prev Button */}
@@ -1058,7 +1089,7 @@ export function ExamQuestionCard({
                 </div>
 
                 {/* Middle: confidence, locked once the answer is revealed */}
-                {onConfidenceChange && (
+                {onConfidenceChange && !confidenceAbovePinned && (
                   /* Phones: own centred row above the navigation */
                   <div style={isMobile ? { width: '100%', display: 'flex', justifyContent: 'center' } : { display: 'contents' }}>
                     <ConfidenceSelector
@@ -1209,6 +1240,14 @@ export function ExamQuestionCard({
                   )}
                 </div>
               </div>
+            )}
+
+            {/* How other students answered this question: shown once the answer is submitted */}
+            {mode !== 'EXAM' && revealResult && ((question as any).question_id ?? (question as any).id) != null && (
+              <HowOthersAnswered
+                questionId={(question as any).question_id ?? (question as any).id}
+                yourLabel={revealResult.user_selected_label || selectedOptionLabel}
+              />
             )}
 
             {/* Rich Solution Markdown Card (Practice / Revision Mode): below the actions, so revealing it

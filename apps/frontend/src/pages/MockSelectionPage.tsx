@@ -651,8 +651,31 @@ export function MockSelectionPage() {
                     <button type="button" onClick={() => toggleExamFilter('All Exams')} style={{ background: 'none', border: 'none', color: '#64748B', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>Clear</button>
                   </div>
 
+                  <div style={{ position: 'relative', marginBottom: 8 }} data-dropdown-container>
+                    <Search size={14} color="var(--text-disabled)" style={{ position: 'absolute', left: 10, top: 10 }} />
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Search exam..."
+                      aria-label="Search exams"
+                      value={filterSearchQuery}
+                      onChange={(e) => setFilterSearchQuery(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '7px 10px 7px 30px',
+                        borderRadius: 'var(--radius)',
+                        border: '1px solid #E2E8F0',
+                        fontSize: 12,
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                        backgroundColor: 'var(--bg-subtle)',
+                      }}
+                    />
+                  </div>
+
                   <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                     {/* All Exams default */}
+                    {'All Exams'.toLowerCase().includes(filterSearchQuery.trim().toLowerCase()) && (
                     <div
                       onClick={() => toggleExamFilter('All Exams')}
                       style={{
@@ -679,9 +702,13 @@ export function MockSelectionPage() {
                       </div>
                       {selectedExamsList.length === 0 && <Check size={14} color="var(--primary-red)" />}
                     </div>
+                    )}
 
-                    {/* Individual exam options */}
-                    {(availableExams).map((opt) => {
+                    {/* Individual exam options, narrowed by the search box */}
+                    {availableExams.filter((opt) => opt.toLowerCase().includes(filterSearchQuery.trim().toLowerCase())).length === 0 && (
+                      <div style={{ padding: '10px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>No exams match</div>
+                    )}
+                    {availableExams.filter((opt) => opt.toLowerCase().includes(filterSearchQuery.trim().toLowerCase())).map((opt) => {
                       const isSelected = selectedExamsList.includes(opt);
                       return (
                         <div

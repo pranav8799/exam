@@ -62,15 +62,15 @@ class ChallengeService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def _sample_questions(
+    def _matching_questions_query(
         self,
         subject_names: Optional[List[str]],
         difficulty,
-        question_count: int,
         exam_types: Optional[List[ExamType]] = None,
         years: Optional[List[int]] = None,
         legacy_subject: Optional[str] = None,
-    ) -> List[Question]:
+    ):
+        """Published questions matching a challenge's filters. Sampling and the live count share it."""
         query = select(Question).where(Question.status == QuestionStatus.PUBLISHED)
         if subject_names or legacy_subject:
             query = (
@@ -98,9 +98,39 @@ class ChallengeService:
             query = query.where(func.coalesce(Question.source_year, Exam.source_year).in_(years))
         if difficulty:
             query = query.where(Question.difficulty == difficulty)
+        return query
+
+    async def _sample_questions(
+        self,
+        subject_names: Optional[List[str]],
+        difficulty,
+        question_count: int,
+        exam_types: Optional[List[ExamType]] = None,
+        years: Optional[List[int]] = None,
+        legacy_subject: Optional[str] = None,
+    ) -> List[Question]:
+        query = self._matching_questions_query(subject_names, difficulty, exam_types, years, legacy_subject)
         query = query.order_by(func.random()).limit(question_count)
         res = await self.session.exec(query)
         return list(res.all())
+
+    async def count_matching_questions(
+        self,
+        exam_type_ids: List[int],
+        years: List[int],
+        subject_names: List[str],
+        difficulty=None,
+    ) -> int:
+        """How many published questions a challenge with these filters could draw from."""
+        exam_types: List[ExamType] = []
+        for type_id in dict.fromkeys(exam_type_ids):
+            exam_type = await self.session.get(ExamType, type_id)
+            if exam_type and exam_type.is_active:
+                exam_types.append(exam_type)
+        names = [n.strip() for n in subject_names if n and n.strip()]
+        query = self._matching_questions_query(names, difficulty, exam_types, sorted(set(years)))
+        total = (await self.session.exec(select(func.count()).select_from(query.subquery()))).one()
+        return int(total or 0)
 
     async def get_options(self) -> ChallengeOptions:
         """Exams and years that actually have published questions, so the create form

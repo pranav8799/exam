@@ -108,3 +108,39 @@ export async function fetchMonthlyBenchmark(
 export function invalidateMonthlyBenchmarkCache(): void {
   monthlyBenchmarkCache.clear();
 }
+
+// ── Dashboard charts ──
+
+export interface QuestionBankSubjects {
+  total: number;
+  /** Broad subject groups, largest first; members are the subject names as written on the papers */
+  subjects: Array<{ subject: string; count: number; members?: Array<{ subject: string; count: number }> }>;
+}
+
+/** How every student answered one question (only for a student who has answered it). */
+export interface QuestionAnswerDistribution {
+  question_id: string;
+  options: Array<{ label: string; count: number; pct: number; is_correct: boolean }>;
+  /** Students who picked an option: finished tests, answers revealed mid-test, and practice */
+  answered_count: number;
+  correct_pct: number | null;
+}
+
+function analyticsHeaders(): Record<string, string> {
+  const token = localStorage.getItem('access_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** Published questions per subject, largest first. */
+export async function fetchQuestionBankSubjects(signal?: AbortSignal): Promise<QuestionBankSubjects> {
+  const res = await guardedFetch(`${ANALYTICS_API_BASE_URL}/question-bank/subjects`, { headers: analyticsHeaders(), signal });
+  if (!res.ok) throw new Error('Failed to load question counts');
+  return res.json();
+}
+
+/** How everyone answered a question; the API refuses (403) until the student has answered it. */
+export async function fetchQuestionAnswerDistribution(questionId: string | number, signal?: AbortSignal): Promise<QuestionAnswerDistribution> {
+  const res = await guardedFetch(`${ANALYTICS_API_BASE_URL}/questions/${encodeURIComponent(String(questionId))}/answer-distribution`, { headers: analyticsHeaders(), signal });
+  if (!res.ok) throw new Error('Failed to load how others answered');
+  return res.json();
+}

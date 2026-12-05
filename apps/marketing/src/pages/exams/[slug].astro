@@ -14,7 +14,8 @@ const { entry, all } = Astro.props;
 const { Content } = await render(entry);
 const d = entry.data;
 const path = `/exams/${entry.id}`;
-const practiceHref = `/guest-exam?exam=${encodeURIComponent(d.practiceExam)}&locked=true`;
+// "Practise free" opens the exam's PYQ practice page (year-wise, subject-wise, frequency analysis).
+const practiceHref = `/practice/${entry.id}`;
 const crumbs = [
   { name: 'Home', path: '/' },
   { name: 'Exams', path: '/exams' },

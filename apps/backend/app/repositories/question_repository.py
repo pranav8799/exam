@@ -10,6 +10,7 @@ from app.db.models import (
     QuestionSourceType,
     DifficultyLevel,
     Exam,
+    ExamType,
     Subject,
     Topic,
     Subtopic,
@@ -129,10 +130,19 @@ class QuestionRepository:
                 exam_clauses = []
                 for tok in exam_tokens:
                     match_tok = "upsc" if tok in ("upsc cse", "upsccse") else tok
+                    # Links carry the exam type's admin name ("CAPF Ac", "Uppcs Prelims") or code ("capf"),
+                    # which papers named "CAPF (1997) - Set A" do not contain: match the paper's type too.
+                    type_ids = select(ExamType.id).where(
+                        or_(
+                            func.lower(func.trim(ExamType.name)) == tok,
+                            func.lower(ExamType.type) == tok,
+                        )
+                    )
                     exam_clauses.append(
                         or_(
                             func.lower(Exam.name).contains(match_tok),
                             func.lower(Exam.code).contains(match_tok),
+                            Exam.exam_type_id.in_(type_ids),
                         )
                     )
                 id_stmt = id_stmt.where(or_(*exam_clauses))

@@ -3,6 +3,7 @@ title: MPSC Rajyaseva Pattern, Syllabus & PYQ Practice
 description: MPSC State Services (Rajyaseva) exam pattern, Prelims syllabus, eligibility and marking scheme, with free practice on MPSC previous year questions and mock tests.
 name: MPSC State Services (Rajyaseva) Examination
 shortName: MPSC Rajyaseva
+examCode: mpsc
 practiceExam: Maharashtra public service  commission
 icon: ⛰️
 order: 2

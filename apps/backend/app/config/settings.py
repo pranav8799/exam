@@ -70,6 +70,15 @@ class Settings(BaseSettings):
         default=True, description="Super Admins must enrol a TOTP authenticator and use it at every sign-in."
     )
 
+    # Payments (Cashfree). Empty keys = payments switched off; the app then shows "coming soon".
+    CASHFREE_APP_ID: str = Field(default="", description="Cashfree Payment Gateway App ID (x-client-id)")
+    CASHFREE_SECRET_KEY: str = Field(default="", description="Cashfree Payment Gateway secret key (x-client-secret)")
+    CASHFREE_ENV: str = Field(default="sandbox", description="'sandbox' for test payments, 'production' for live")
+    CASHFREE_WEBHOOK_URL: str = Field(
+        default="",
+        description="Public https URL of POST /api/v1/payments/cashfree/webhook; empty = no webhook (the return page still confirms)",
+    )
+
     # Browser-facing hardening
     CORS_ALLOWED_ORIGINS: str = Field(
         default="", description="Comma-separated extra origins allowed by CORS (FRONTEND_URL is always allowed)."

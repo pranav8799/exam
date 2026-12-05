@@ -284,7 +284,9 @@ export function HeroSection({}: HeroSectionProps) {
 
   // Launch the exam with proper filters (Subject, Topic, Subtopic; ignoring exam year)
   const handleSyllabusResultClick = (result: FlatSyllabusNode) => {
-    const params = new URLSearchParams({ exam: 'UPSC CSE' });
+    // The exam chosen in the dropdown, not always UPSC ("All Exams" leaves the exam open).
+    const params = new URLSearchParams();
+    if (selectedExam !== 'All Exams') params.set('exam', selectedExam);
     params.set('subject', result.subject);
     if (result.topic) {
       params.set('topic', result.topic);
@@ -328,7 +330,8 @@ export function HeroSection({}: HeroSectionProps) {
 
   // Canonical chip launcher for popular subject quick picks
   const handleQuickPickClick = (chipName: string) => {
-    const params = new URLSearchParams({ exam: 'UPSC CSE', count: '10' });
+    const params = new URLSearchParams({ count: '10' });
+    if (selectedExam !== 'All Exams') params.set('exam', selectedExam);
     params.set('subject', chipName);
     setSyllabusSearchQuery('');
     setIsSyllabusSearchFocused(false);
@@ -932,7 +935,7 @@ export function HeroSection({}: HeroSectionProps) {
                     gap: 4,
                   }}
                 >
-                  View solution &rarr;
+                  View question &rarr;
                 </span>
               </div>
             ))}

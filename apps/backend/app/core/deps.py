@@ -644,32 +644,33 @@ def require_admin_section_or_permission(section_key: str, permission_key: str):
     return checker
 
 
-FREE_CHALLENGE_LIMIT = 5
+def require_pro_feature(code: str, message: str):
+    """Dependency for a whole Pro feature (study planner, challenges): Premium students, students in their
+    free trial and staff pass; free students get 403 {"code": code, "message": message}."""
+
+    async def checker(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_async_session),
+    ) -> User:
+        from app.services import free_plan
+
+        if await free_plan.is_limited(session, current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": code, "message": message},
+            )
+        return current_user
+
+    return checker
+
+
+CHALLENGES_LOCKED_CODE = "PRO_CHALLENGES"
+require_challenges_access = require_pro_feature(CHALLENGES_LOCKED_CODE, "Challenges are part of Pro.")
 
 
 async def require_challenge_quota(
-    current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(require_challenges_access),
 ) -> User:
-    """Gates challenge creation: PREMIUM users are unlimited, FREE/GUEST users
-    are capped at FREE_CHALLENGE_LIMIT challenges created (lifetime)."""
-    from app.services.user_service import get_subscription_tier
-    if await get_subscription_tier(session, current_user.id) == SubscriptionTier.PREMIUM.value:
-        return current_user
-
-    from sqlalchemy import func
-    from app.db.models.challenge import Challenge
-
-    count = (await session.exec(
-        select(func.count()).select_from(Challenge).where(Challenge.creator_id == current_user.id)
-    )).one()
-    if (count or 0) >= FREE_CHALLENGE_LIMIT:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "CHALLENGE_LIMIT_REACHED",
-                "message": f"Free plan is limited to {FREE_CHALLENGE_LIMIT} challenges. Upgrade to Pro to create more.",
-                "limit": FREE_CHALLENGE_LIMIT,
-            },
-        )
+    """Gates challenge creation. Challenges are a Pro feature (Premium or the free trial), with no
+    per-user cap; the free plan's old 5-challenge allowance is gone with the free plan's access."""
     return current_user

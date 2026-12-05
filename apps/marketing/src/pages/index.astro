@@ -7,7 +7,12 @@ import { FeaturesSection } from '@app/components/landing/FeaturesSection';
 import { WhySection } from '@app/components/landing/WhySection';
 import { StatsSection } from '@app/components/landing/StatsSection';
 import { Testimonials } from '@app/components/landing/Testimonials';
+import ExamsSection from '../components/ExamsSection.astro';
 import { organizationLd, websiteLd } from '../lib/jsonld';
+
+// Rendered per request so the exams section shows live paper counts (the API client caches for 5 minutes)
+export const prerender = false;
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 ---
 
 <BaseLayout
@@ -17,6 +22,7 @@ import { organizationLd, websiteLd } from '../lib/jsonld';
 >
   <Hero client:load path="/" />
   <WorkflowSection />
+  <ExamsSection marquee />
   <FeaturesSection />
   <WhySection />
   <StatsSection client:visible />

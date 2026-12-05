@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, Minus, AlertCircle } from 'lucide-react';
+import { Trophy, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, Minus, AlertCircle, RefreshCw } from 'lucide-react';
 import { StudentLayout } from '../components/student/StudentLayout';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { fetchLeaderboard, LeaderboardEntry, LeaderboardResponse } from '../services/leaderboardService';
+import { fetchMonthlyBenchmark, type MonthlyBenchmarkResponse } from '../services/analyticsService';
+import { RankMetricCards, MonthlyProgressCards } from '../components/student/PerformanceRankSections';
 
 const PAGE_SIZE = 25;
+
+const sectionHeading: React.CSSProperties = { fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', margin: '8px 0 0' };
 
 const card: React.CSSProperties = {
   backgroundColor: 'var(--bg-card)',
@@ -38,9 +42,34 @@ export function LeaderboardPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Performance rank: projected AIR, percentile, readiness and monthly progress
+  const [bench, setBench] = useState<MonthlyBenchmarkResponse | null>(null);
+  const [benchLoading, setBenchLoading] = useState(true);
+  const [benchError, setBenchError] = useState<string | null>(null);
+
   useEffect(() => {
-    document.title = 'Leaderboard - ExamPlanner';
+    document.title = 'Leaderboard & Performance Rank - ExamPlanner';
   }, []);
+
+  const loadBench = useCallback(async (signal?: AbortSignal, forceRefresh = false) => {
+    setBenchLoading(true);
+    setBenchError(null);
+    try {
+      const res = await fetchMonthlyBenchmark(localStorage.getItem('access_token') || undefined, { signal, forceRefresh });
+      if (!signal?.aborted) setBench(res);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
+      setBenchError('Could not load your performance rank. Please try again.');
+    } finally {
+      if (!signal?.aborted) setBenchLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadBench(controller.signal);
+    return () => controller.abort();
+  }, [loadBench]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,18 +134,18 @@ export function LeaderboardPage(): React.ReactElement {
   );
 
   return (
-    <StudentLayout pageTitle="Leaderboard">
+    <StudentLayout pageTitle="Leaderboard & Performance Rank">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: isMobile ? '16px 0' : '24px 0' }}>
         <section style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div>
             <h1 style={{ fontSize: isMobile ? 22 : 26, fontWeight: 800, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Trophy size={24} color="#D97706" /> Leaderboard
+              <Trophy size={24} color="#D97706" /> Leaderboard &amp; Performance Rank
             </h1>
             <p style={{ fontSize: 13.5, color: 'var(--text-muted)', margin: 0 }}>
-              Ranked by XP (10 per correct answer, 50 per test, 20 per active day), then correct answers.
-              {updated && <> Updated daily · last update {updated}.</>}
+              Where you stand among other students, your projected rank, and how you&rsquo;ve grown{bench?.period ? ` in ${bench.period}` : ' this month'}.
             </p>
           </div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           {data && data.exams.length > 1 && (
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
               Exam
@@ -129,6 +158,15 @@ export function LeaderboardPage(): React.ReactElement {
               </select>
             </label>
           )}
+            <button
+              type="button"
+              onClick={() => loadBench(undefined, true)}
+              disabled={benchLoading}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 16px', minHeight: 40, borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 13, fontWeight: 600, cursor: benchLoading ? 'wait' : 'pointer' }}
+            >
+              <RefreshCw size={14} className={benchLoading ? 'animate-spin' : ''} /> Refresh rank
+            </button>
+          </div>
         </section>
 
         {data && (data.profile_incomplete.state || data.profile_incomplete.username) && (
@@ -139,6 +177,19 @@ export function LeaderboardPage(): React.ReactElement {
           </div>
         )}
 
+        <h2 style={sectionHeading}>Your standing</h2>
+        {benchError && (
+          <div role="alert" style={{ ...card, display: 'flex', gap: 8, alignItems: 'center', color: '#DC2626', borderColor: '#FECACA', backgroundColor: '#FEF2F2' }}>
+            <AlertCircle size={18} /> {benchError}
+          </div>
+        )}
+        <RankMetricCards data={bench} loading={benchLoading} />
+
+        <h2 style={sectionHeading}>Leaderboard</h2>
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '-8px 0 0' }}>
+          Ranked by XP (10 per correct answer, 50 per test, 20 per active day), then correct answers.
+          {updated && <> Updated daily · last update {updated}.</>}
+        </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {tab('national', 'National')}
           {tab('state', data?.state ? data.state : 'My state')}
@@ -197,6 +248,13 @@ export function LeaderboardPage(): React.ReactElement {
               <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)} style={pageBtn(page >= totalPages || loading)}>Next <ChevronRight size={14} /></button>
             </div>
           </nav>
+        )}
+
+        <h2 style={sectionHeading}>Monthly progress</h2>
+        {benchLoading ? (
+          <div style={{ ...card, height: 160, animation: 'pulse 1.5s infinite ease-in-out' }} aria-hidden />
+        ) : (
+          <MonthlyProgressCards data={bench} />
         )}
       </div>
     </StudentLayout>

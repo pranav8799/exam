@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { StudentLayout } from '../components/student/StudentLayout';
 import {
   Zap,
@@ -6,7 +7,19 @@ import {
   Star,
   CheckCircle2,
   Lock,
+  Loader2,
+  AlertCircle,
+  CreditCard,
 } from 'lucide-react';
+import {
+  fetchPaymentsConfig,
+  createPaymentOrder,
+  confirmPaymentOrder,
+  openCashfreeCheckout,
+  PaymentRequestError,
+  type PaymentsConfig,
+} from '../services/paymentService';
+import { fetchCurrentUser } from '../services/authService';
 
 /** The signed-in student's plan, from the stored profile (refreshed from /auth/me when the app loads). */
 function currentPlan(): { isPro: boolean; endsAt: string | null } {
@@ -20,7 +33,10 @@ function currentPlan(): { isPro: boolean; endsAt: string | null } {
 
 export function PricingPage() {
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
-  const { isPro, endsAt } = currentPlan();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Bumped after a payment so the plan is re-read from the refreshed profile
+  const [profileVersion, setProfileVersion] = useState(0);
+  const { isPro, endsAt } = React.useMemo(() => currentPlan(), [profileVersion]);
   const endsLabel = endsAt ? new Date(endsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   const [plans, setPlans] = useState<any[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(true);
@@ -29,14 +45,75 @@ export function PricingPage() {
       m.fetchPublicPlans()
         .then(data => {
           setPlans(data);
-          // Open on the tab that has a paid plan (there may be no annual plan)
+          // Open on the plan chosen on the pricing page (?plan=CODE), else the tab that has a paid plan
+          const wanted = data.find((pl: any) => pl.plan_code === searchParams.get('plan'));
           const hasAnnual = data.some((pl: any) => ['ANNUAL', 'YEARLY'].includes(String(pl.billing_interval).toUpperCase()));
-          if (!hasAnnual && data.length) setBillingCycle('monthly');
+          if (wanted) setBillingCycle(String(wanted.billing_interval).toUpperCase() === 'MONTHLY' ? 'monthly' : 'annual');
+          else if (!hasAnnual && data.length) setBillingCycle('monthly');
         })
         .catch(err => console.error(err))
         .finally(() => setLoadingPlans(false));
     });
   }, []);
+
+  // ── Online payment (Cashfree) ──
+  const [payConfig, setPayConfig] = useState<PaymentsConfig | null>(null);
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [phoneFor, setPhoneFor] = useState<string | null>(null); // plan waiting for a mobile number
+  const [phone, setPhone] = useState('');
+  const [payError, setPayError] = useState<{ plan: string; message: string } | null>(null);
+  const [orderState, setOrderState] = useState<{ status: 'checking' | 'PAID' | 'CREATED' | 'FAILED' | 'error'; message?: string; orderId: string } | null>(null);
+
+  useEffect(() => {
+    fetchPaymentsConfig().then(setPayConfig).catch(() => setPayConfig({ enabled: false, environment: 'sandbox' }));
+  }, []);
+
+  const checkOrder = async (orderId: string) => {
+    setOrderState({ status: 'checking', orderId });
+    try {
+      const order = await confirmPaymentOrder(orderId);
+      setOrderState({ status: order.status, orderId });
+      if (order.status === 'PAID') {
+        await fetchCurrentUser().catch(() => null);
+        setProfileVersion((v) => v + 1);
+      }
+    } catch (err) {
+      setOrderState({ status: 'error', orderId, message: err instanceof Error ? err.message : 'Could not check the payment.' });
+    }
+  };
+
+  // Back from Cashfree: /billing?order_id=...
+  useEffect(() => {
+    const orderId = searchParams.get('order_id');
+    if (orderId) checkOrder(orderId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const subscribe = async (planCode: string, withPhone?: string) => {
+    setPayError(null);
+    setBusyPlan(planCode);
+    try {
+      const order = await createPaymentOrder(planCode, withPhone);
+      if (!order.payment_session_id) throw new Error('The payment gateway did not start a checkout.');
+      await openCashfreeCheckout(order.payment_session_id, order.environment || payConfig?.environment || 'sandbox');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not start the payment.';
+      if (err instanceof PaymentRequestError && err.status === 400 && /mobile/i.test(message)) {
+        setPhoneFor(planCode); // ask for the number, then try again
+        if (withPhone) setPayError({ plan: planCode, message });
+      } else {
+        setPayError({ plan: planCode, message });
+      }
+      setBusyPlan(null);
+    }
+  };
+
+  const dismissOrder = () => {
+    setOrderState(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete('order_id');
+    setSearchParams(next, { replace: true });
+  };
 
   // Only features the app actually has today
   const features = [
@@ -104,6 +181,35 @@ export function PricingPage() {
           </button>
         </div>
       </section>
+
+      {orderState && (
+        <div
+          role={orderState.status === 'error' || orderState.status === 'FAILED' ? 'alert' : 'status'}
+          style={{
+            maxWidth: 960, margin: '0 auto 24px', padding: '14px 18px', borderRadius: 'var(--radius)', fontSize: 14, lineHeight: 1.5,
+            display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+            ...(orderState.status === 'PAID'
+              ? { backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0', color: '#047857' }
+              : orderState.status === 'FAILED' || orderState.status === 'error'
+                ? { backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C' }
+                : { backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }),
+          }}
+        >
+          {orderState.status === 'checking' && <><Loader2 size={16} className="animate-spin" /> Confirming your payment with Cashfree…</>}
+          {orderState.status === 'PAID' && <><CheckCircle2 size={16} /> <b>Payment received. Welcome to Pro!</b> All Pro features are unlocked.</>}
+          {orderState.status === 'CREATED' && (
+            <>
+              <AlertCircle size={16} /> Your payment isn't confirmed yet. If you completed it, check again in a minute.
+              <button type="button" onClick={() => checkOrder(orderState.orderId)} style={{ marginLeft: 'auto', padding: '6px 12px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Check again</button>
+            </>
+          )}
+          {orderState.status === 'FAILED' && <><AlertCircle size={16} /> The payment didn't go through and you weren't charged for Pro. You can try again below.</>}
+          {orderState.status === 'error' && <><AlertCircle size={16} /> {orderState.message}</>}
+          {orderState.status !== 'checking' && (
+            <button type="button" onClick={dismissOrder} aria-label="Dismiss" style={{ marginLeft: orderState.status === 'CREATED' ? 0 : 'auto', background: 'none', border: 'none', color: 'inherit', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>×</button>
+          )}
+        </div>
+      )}
 
       {/* Pricing Cards Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 28, maxWidth: 960, margin: '0 auto 40px auto' }}>
@@ -219,8 +325,53 @@ export function PricingPage() {
                   You're on Pro{endsLabel ? ` until ${endsLabel}` : ''}
                 </div>
               ) : (
+              payConfig?.enabled ? (
+                <div style={{ marginTop: 32 }}>
+                  {phoneFor === plan.plan_code && (
+                    <form
+                      onSubmit={(e) => { e.preventDefault(); subscribe(plan.plan_code, phone); }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}
+                    >
+                      <label htmlFor={`phone-${plan.plan_code}`} style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Mobile number for the payment receipt
+                      </label>
+                      <input
+                        id={`phone-${plan.plan_code}`}
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        placeholder="10-digit mobile number"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        style={{ height: 44, padding: '0 12px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 15 }}
+                      />
+                    </form>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => subscribe(plan.plan_code, phoneFor === plan.plan_code ? phone : undefined)}
+                    disabled={busyPlan !== null || (phoneFor === plan.plan_code && phone.replace(/\D/g, '').length < 10)}
+                    style={{
+                      width: '100%', padding: '16px', borderRadius: 'var(--radius)', border: 'none',
+                      backgroundColor: 'var(--accent-primary)', color: '#fff', fontSize: 15, fontWeight: 700,
+                      cursor: busyPlan ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                      opacity: busyPlan && busyPlan !== plan.plan_code ? 0.6 : 1,
+                    }}
+                  >
+                    {busyPlan === plan.plan_code ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}
+                    <span>{busyPlan === plan.plan_code ? 'Opening secure checkout…' : `Subscribe – ${plan.currency === 'INR' ? '₹' : plan.currency}${plan.price_cents / 100}`}</span>
+                  </button>
+                  {payError?.plan === plan.plan_code && (
+                    <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: '#B91C1C', textAlign: 'center' }}>{payError?.message}</p>
+                  )}
+                  <p style={{ margin: '10px 0 0', fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.5 }}>
+                    Secure payment by Cashfree: UPI, cards, net banking and wallets.
+                    {payConfig.environment === 'sandbox' && <><br /><b>Test mode:</b> no real money is charged.</>}
+                  </p>
+                </div>
+              ) : (
               <>
-              {/* Online payment isn't live yet: no checkout until it is (it used to fake one in the browser) */}
+              {/* Online payment is off until Cashfree keys are configured on the server */}
               <button
                 type="button"
                 disabled
@@ -241,6 +392,7 @@ export function PricingPage() {
                 {' '}and we'll activate it for you.
               </p>
               </>
+              )
               )}
             </div>
           ))

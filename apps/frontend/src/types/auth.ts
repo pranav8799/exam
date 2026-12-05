@@ -42,6 +42,11 @@ export interface User {
   subscription_ends_at?: string | null;
   subscription_days_remaining?: number | null;
   subscription_plan_name?: string | null;
+  /** Every Pro feature open: Premium, or the free trial after sign-up (from /auth/me). */
+  has_full_access?: boolean | null;
+  trial_active?: boolean | null;
+  trial_ends_at?: string | null;
+  trial_days_remaining?: number | null;
   admin_permissions?: string[] | null;
   // Exam-preparation details the student saved on their profile.
   target_exam?: string | null;

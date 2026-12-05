@@ -10,7 +10,6 @@ import {
   MinusCircle,
   AlertTriangle,
   FileText,
-  Info,
   ChevronDown,
   ChevronUp,
   ChevronRight,
@@ -31,6 +30,7 @@ import {
   ArrowRight,
   Filter,
   Loader2,
+  NotebookPen,
 } from 'lucide-react';
 import {
   PsychometricReport,
@@ -63,6 +63,9 @@ import {
 import { formatEnum } from '../../utils/formatEnum';
 import { SimilarQuestionsSection } from '../exam/SimilarQuestionsSection';
 import { ReportSummary, LockedSummary } from './ReportSummary';
+import { PaperAnalysisSection } from './PaperAnalysisSection';
+import { MistakeNotebook } from './MistakeNotebook';
+import { FilterMultiSelect } from '../common/FilterMultiSelect';
 import { cleanOptionAnalysisText } from '../exam/QuestionSolutionMarkdownCard';
 
 interface PsychometricReportViewProps {
@@ -100,7 +103,7 @@ export function PsychometricReportView({
     []
   );
 
-  const [activeTab, setActiveTab] = useState<'summary' | 'questions' | 'ai-insights' | 'topics'>('summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'questions' | 'ai-insights' | 'topics' | 'mistakes'>('summary');
   const [showDetailedAnalysis, setShowDetailedAnalysis] = useState(false);
   // Free plan: the API sends only the score and per-question review
   const analysisLocked = Boolean((report as any)?.analysis_locked);
@@ -111,10 +114,9 @@ export function PsychometricReportView({
     }
   }, [isCumulative]);
 
-  const [openInfoKeys, setOpenInfoKeys] = useState<Record<string, boolean>>({});
-  const [questionFilter, setQuestionFilter] = useState<
-    'all' | 'attempted' | 'correct' | 'incorrect' | 'unattempted' | 'rushed' | 'trapped'
-  >('all');
+  // Questions tab filters: picked statuses and subjects; an empty list means all
+  const [questionStatuses, setQuestionStatuses] = useState<string[]>([]);
+  const [questionSubjectsPicked, setQuestionSubjectsPicked] = useState<string[]>([]);
   const [expandedQuestionId, setExpandedQuestionId] = useState<string | number | null>(null);
   const [expandedHierarchyNodes, setExpandedHierarchyNodes] = useState<Record<string, boolean>>({});
   const [completedTasks, setCompletedTasks] = useState<Record<string, boolean>>({});
@@ -198,12 +200,7 @@ export function PsychometricReportView({
     }
   };
 
-  const toggleInfo = (key: string) => {
-    setOpenInfoKeys((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
   const {
-    metadata,
     user_overall_skill_profile,
     exam_macro_analytics = {},
     per_question_diagnostic_report = [],
@@ -270,49 +267,6 @@ export function PsychometricReportView({
     exam_macro_analytics ||
     {};
 
-  // Extract individual metrics for Place 1 (Exam Level)
-  const icrs =
-    macroAnalytics['overall_exam_readiness'] ||
-    macroAnalytics['icrs'] ||
-    macroAnalytics['1_integrated_cognitive_readiness']?.value ||
-    { icrs_score: 0, classification: 'EVALUATING', interpretation: 'Metrics being compiled from attempt telemetry.' };
-
-  const irt =
-    macroAnalytics['concept_mastery_level'] ||
-    macroAnalytics['irt_3pl'] ||
-    macroAnalytics['2_irt_3pl_latent_ability']?.value ||
-    { latent_ability_theta: 0.0, percentile_estimate: 0.0, standard_error: 0.0 };
-
-  const gti =
-    macroAnalytics['guessing_instinct_risk'] ||
-    macroAnalytics['gti'] ||
-    macroAnalytics['3_guessing_tendency_index']?.value ||
-    { aggregate: 0.0, aggregate_gti: 0.0, category: 'EVALUATING', label: 'Pending Calculation', recommendation: '' };
-
-  const pacing =
-    macroAnalytics['pacing_efficiency'] ||
-    macroAnalytics['pacing'] ||
-    macroAnalytics['4_macro_pacing_and_fatigue']?.value ||
-    { time_utilization_pct: 0, skew_ratio: 1.0, pacing_classification: 'EVALUATING', pacing_status: 'EVALUATING' };
-
-  const oeei =
-    macroAnalytics['option_elimination_precision'] ||
-    macroAnalytics['oeei'] ||
-    macroAnalytics['5_option_elimination_efficiency']?.value ||
-    { oeei_score: 0, elimination_efficiency_rating: 'EVALUATING' };
-
-  const satoi =
-    macroAnalytics['cognitive_stamina'] ||
-    macroAnalytics['satoi'] ||
-    macroAnalytics['6_speed_accuracy_tradeoff_satoi']?.value ||
-    { satoi_score: 0, burnout_risk: 'EVALUATING', cognitive_stamina_status: 'EVALUATING' };
-
-  const switchRegret =
-    macroAnalytics['second_guessing_discipline'] ||
-    macroAnalytics['switch_regret'] ||
-    macroAnalytics['7_option_switch_regret']?.value ||
-    { switch_frequency: 0, total_switches: 0, regret_ratio: 0.0, recommendation: 'NO_SWITCHES' };
-
   const blooms =
     macroAnalytics['thinking_cognitive_levels'] ||
     macroAnalytics['blooms_mastery'] ||
@@ -326,25 +280,10 @@ export function PsychometricReportView({
     macroAnalytics['topic_fsrs_decay'] ||
     { topic_decay_records: [] };
 
-  const distractor =
-    macroAnalytics['distractor_trap_distribution'] ||
-    macroAnalytics['closeness_distribution'] ||
-    macroAnalytics['10_option_closeness_classification']?.value ||
-    macroAnalytics['10_distractor_closeness_analysis']?.value ||
-    {};
-
   const llmInsight =
     (report as any)?.llm_insight ||
     macroAnalytics['llm_insight'] ||
     null;
-
-  const aiInsights: any =
-    (report as any)?.part_2_exam_macro_scorecard?.ai_cognitive_insights ||
-    (report as any)?.part_3_aggregated_user_report?.ai_cognitive_insights ||
-    (report as any)?.ai_cognitive_insights ||
-    (report as any)?.llm_insight ||
-    (report as any)?.part_2_exam_macro_scorecard?.mentorship_insight ||
-    {};
 
   // Extract cumulative metrics for Place 2 (User Aggregate Level)
   const userProfile =
@@ -366,13 +305,6 @@ export function PsychometricReportView({
     oeei_delta: 0.0,
     satoi_delta: 0.0,
   };
-
-  // Taxonomy breakdown items
-  const taxonomyData: any[] =
-    (report as any)?.part_2_taxonomy_analysis?.by_subject ||
-    (report as any)?.part_2_taxonomy_analysis?.by_topic ||
-    userProfile.taxonomy_mastery_breakdown ||
-    [];
 
   const cardStyle: React.CSSProperties = {
     backgroundColor: isDark ? '#131f37' : 'var(--bg-card)',
@@ -414,60 +346,6 @@ export function PsychometricReportView({
       return { bg: 'rgba(249, 115, 22, 0.15)', color: '#ea580c', border: 'rgba(249, 115, 22, 0.35)', label: cleanLabel || 'Needs Focus' };
     }
     return { bg: 'rgba(var(--primary-red-rgb), 0.15)', color: '#dc2626', border: 'rgba(var(--primary-red-rgb), 0.35)', label: cleanLabel || 'Urgent Revision' };
-  };
-
-  const renderInfoToggle = (key: string, description: string, calculationMethod: string, idealScore: string) => {
-    const isOpen = !!openInfoKeys[key];
-    return (
-      <div style={{ marginTop: 12 }}>
-        <button
-          onClick={() => toggleInfo(key)}
-          style={{
-            background: isOpen ? 'var(--primary-red)' : isDark ? 'rgba(255,255,255,0.08)' : 'var(--bg-hover)',
-            color: isOpen ? 'var(--bg-card)' : isDark ? 'var(--text-disabled)' : 'var(--text-muted)',
-            border: 'none',
-            borderRadius: 'var(--radius)',
-            padding: '3px 10px',
-            fontSize: 11.5,
-            fontWeight: 600,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            transition: 'all 0.2s ease',
-          }}
-          title="Click to view explanation"
-        >
-          <Info size={12} />
-          <span>{isOpen ? 'Hide Details' : 'What is this?'}</span>
-        </button>
-
-        {isOpen && (
-          <div
-            style={{
-              marginTop: 10,
-              padding: 12,
-              borderRadius: 'var(--radius)',
-              backgroundColor: isDark ? 'rgba(30, 41, 59, 0.9)' : 'var(--bg-subtle)',
-              border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)'}`,
-              fontSize: 12,
-              lineHeight: 1.5,
-              color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-            }}
-          >
-            <div style={{ marginBottom: 6 }}>
-              <strong>What it measures:</strong> {description}
-            </div>
-            <div style={{ marginBottom: 6 }}>
-              <strong>How it is computed:</strong> {calculationMethod}
-            </div>
-            <div>
-              <strong>Target / Ideal:</strong> <span style={{ color: '#3A8B53', fontWeight: 700 }}>{idealScore}</span>
-            </div>
-          </div>
-        )}
-      </div>
-    );
   };
 
   // Merge question items
@@ -516,14 +394,27 @@ export function PsychometricReportView({
     return { isAtt, isCorr, isInc, isUnatt };
   };
 
-  const filteredQuestions = questionsList.filter((q) => {
+  const questionSubject = (q: any) => String(q.subject || q.subject_name || '').trim() || 'Unassigned';
+  const matchesStatus = (q: any, status: string) => {
     const state = getQuestionState(q);
-    if (questionFilter === 'attempted') return state.isAtt;
-    if (questionFilter === 'correct') return state.isCorr;
-    if (questionFilter === 'incorrect') return state.isInc;
-    if (questionFilter === 'unattempted') return state.isUnatt;
+    if (status === 'attempted') return state.isAtt;
+    if (status === 'correct') return state.isCorr;
+    if (status === 'incorrect') return state.isInc;
+    if (status === 'unattempted') return state.isUnatt;
     return true;
-  });
+  };
+  // Subjects in this paper, most questions first
+  const questionSubjects = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    questionsList.forEach((q) => { const s = questionSubject(q); counts[s] = (counts[s] || 0) + 1; });
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
+  }, [questionsList]);
+
+  const filteredQuestions = questionsList.filter(
+    (q) =>
+      (questionSubjectsPicked.length === 0 || questionSubjectsPicked.includes(questionSubject(q))) &&
+      (questionStatuses.length === 0 || questionStatuses.some((st) => matchesStatus(q, st))),
+  );
 
   // ─── HIERARCHY TREE BUILDER FOR TAB 3 (SUBJECT, TOPIC, SUBTOPIC & BLOOM MATRIX) ───
   const hierarchyData = React.useMemo(() => {
@@ -939,7 +830,8 @@ export function PsychometricReportView({
 
   const handleJumpToQuestion = (qNum: number) => {
     setActiveTab('questions');
-    setQuestionFilter('all');
+    setQuestionStatuses([]);
+    setQuestionSubjectsPicked([]);
     const matchedIndex = questionsList.findIndex((q, idx) => Number(q.question_number || idx + 1) === qNum);
     if (matchedIndex >= 0) {
       const targetPage = Math.floor(matchedIndex / questionPageSize) + 1;
@@ -1089,6 +981,7 @@ export function PsychometricReportView({
               { id: 'summary', label: 'Summary', icon: TrendingUp },
               { id: 'topics', label: 'Topics', icon: BookOpen },
               { id: 'ai-insights', label: 'Study plan', icon: Lightbulb },
+              { id: 'mistakes', label: 'Mistake notebook', icon: NotebookPen },
             ]
           : [
               { id: 'summary', label: 'Summary', icon: Zap },
@@ -1176,1037 +1069,11 @@ export function PsychometricReportView({
         </>
       )}
 
+      {/* Analytics page: the mistake notebook as a tab (same as /mistakes; Pro, shows its own upgrade card) */}
+      {activeTab === 'mistakes' && isCumulative && <MistakeNotebook embedded />}
+
       {activeTab === 'summary' && showDetailedAnalysis && !isCumulative && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Executive Prelims / Practice Performance & Benchmark Card */}
-          {(() => {
-            const upscBench = (report as any)?.part_2_exam_macro_scorecard?.upsc_prelims_benchmark || {};
-            const totalCount = questionsList.length || (metadata?.exam_attempt as any)?.total_questions || 10;
-            const maxPossibleScore = Number(metadata?.exam_attempt?.max_possible_score || (metadata?.exam_attempt as any)?.total_marks_possible || upscBench.total_marks_possible || (totalCount * 2.0));
-            const netMarks = Number(metadata?.exam_attempt?.total_score_awarded ?? (metadata?.exam_attempt as any)?.total_score ?? upscBench.candidate_net_score ?? 0);
-            const isPractice = Boolean(upscBench.is_practice_mode || (maxPossibleScore < 100) || (totalCount < 50));
-            const cutoffTarget = Number(upscBench.expected_cutoff_marks || (isPractice ? Math.round(maxPossibleScore * 0.46 * 100) / 100 : 92.0));
-            const cutoffMargin = Math.round((netMarks - cutoffTarget) * 10) / 10;
-            const isAboveCutoff = netMarks >= cutoffTarget;
-            const corrCount = questionsList.filter((q) => getQuestionState(q).isCorr).length;
-            const incCount = questionsList.filter((q) => getQuestionState(q).isInc).length;
-            const unattCount = questionsList.filter((q) => getQuestionState(q).isUnatt).length;
-            const attemptedCount = corrCount + incCount;
-            const posMarks = upscBench.positive_marks_earned || Math.round(corrCount * 2.0 * 100) / 100;
-            const negMarks = upscBench.negative_marks_lost || Math.round(incCount * 0.66 * 100) / 100;
-            const attemptAccPct = attemptedCount > 0 ? Math.round((corrCount / attemptedCount) * 1000) / 10 : 0.0;
-            const coveragePct = Math.round((attemptedCount / Math.max(1, totalCount)) * 1000) / 10;
-
-            return (
-              <div
-                style={{
-                  ...cardStyle,
-                  background: isDark
-                    ? 'linear-gradient(135deg, rgba(23, 32, 51, 0.3) 0%, rgba(15, 23, 42, 0.8) 100%)'
-                    : 'linear-gradient(135deg, #F8FAFC 0%, #ffffff 100%)',
-                  border: '1px solid rgba(var(--primary-red-rgb), 0.3)',
-                  padding: 24,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: 20 }}>
-                  <div>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px', borderRadius: 'var(--radius)', backgroundColor: isAboveCutoff ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)', color: isAboveCutoff ? '#3A8B53' : '#F2B623', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', marginBottom: 8 }}>
-                      <Award size={14} />
-                      {upscBench.benchmark_status || (isAboveCutoff ? (isPractice ? 'Qualifying Practice Standard' : 'Clearing Qualifying Cutoff') : (isPractice ? 'Practice Revision Recommended' : 'Near Cutoff Benchmark'))}
-                    </div>
-                    <h2 style={{ fontSize: 22, fontWeight: 900, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      {isPractice ? 'Practice Session Diagnostic Summary' : 'Executive UPSC Prelims Diagnostic Summary'}
-                    </h2>
-                    <p style={{ fontSize: 13, color: isDark ? 'var(--text-disabled)' : 'var(--text-muted)', margin: 0 }}>
-                      Comprehensive marks accounting, qualifying benchmark margin, and error breakdown.
-                    </p>
-                  </div>
-
-                  <div style={{ padding: '10px 18px', borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(15, 23, 42, 0.6)' : 'var(--bg-card)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)'}`, textAlign: 'right' }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {isPractice ? 'Practice Mastery Benchmark' : 'UPSC Cutoff Benchmark'}
-                    </div>
-                    <div style={{ fontSize: 18, fontWeight: 900, color: isAboveCutoff ? '#3A8B53' : '#F2B623' }}>
-                      {cutoffMargin >= 0 ? `+${cutoffMargin}` : cutoffMargin} Marks
-                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}> vs {cutoffTarget.toFixed(1)} {isPractice ? 'Target' : 'Cutoff'}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 20 }}>
-                  <div style={{ padding: 14, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(16,185,129,0.1)' : '#f0fdf4', border: '1px solid rgba(16,185,129,0.25)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: '#3A8B53', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <CheckCircle2 size={16} /> Marks Earned (+)
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 900, color: '#3A8B53', marginTop: 4 }}>+{posMarks}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{corrCount} correct answers</div>
-                  </div>
-
-                  <div style={{ padding: 14, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.1)' : '#fef2f2', border: '1px solid rgba(var(--primary-red-rgb), 0.25)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary-red)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <AlertTriangle size={16} /> Negative Marks Lost (-)
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--primary-red)', marginTop: 4 }}>-{negMarks}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{incCount} incorrect selections</div>
-                  </div>
-
-                  <div style={{ padding: 14, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.1)' : 'var(--bg-subtle)', border: '1px solid rgba(var(--primary-red-rgb), 0.25)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary-red)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Zap size={16} /> Net Final Score
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--primary-red)', marginTop: 4 }}>{netMarks.toFixed(2)}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Out of {maxPossibleScore.toFixed(2)} Marks</div>
-                  </div>
-
-                  <div style={{ padding: 14, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(139,92,246,0.1)' : '#faf5ff', border: '1px solid rgba(139,92,246,0.25)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: '#8b5cf6', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Target size={16} /> Accuracy & Coverage
-                    </div>
-                    <div style={{ fontSize: 24, fontWeight: 900, color: '#8b5cf6', marginTop: 4 }}>{attemptAccPct}%</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{attemptedCount}/{totalCount} questions attempted ({coveragePct}%)</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-                  <div style={{ padding: 12, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'var(--bg-card)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'}` }}>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: '#3A8B53', marginBottom: 4 }}>🟢 Top Marks Drivers</div>
-                    <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                      {corrCount > 0 ? `Secured +${posMarks} positive marks across ${corrCount} accurate concept selections.` : 'No positive mark drivers recorded in this attempt.'}
-                    </div>
-                  </div>
-
-                  <div style={{ padding: 12, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'var(--bg-card)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'}` }}>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--primary-red)', marginBottom: 4 }}>🔴 Primary Marks Leakage</div>
-                    <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                      {incCount > 0 ? `Lost -${negMarks} marks to negative penalty across ${incCount} incorrect distractor choices.` : 'Zero marks leaked to negative penalty.'}
-                    </div>
-                  </div>
-
-                  <div style={{ padding: 12, borderRadius: 'var(--radius)', backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'var(--bg-card)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'}` }}>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--primary-red)', marginBottom: 4 }}>⚡ Attempt Coverage & Pacing</div>
-                    <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                      {coveragePct < 50.0 ? `Attempted ${coveragePct}% of the paper. Focus on syllabus breadth to attempt 80+ questions on test day.` : `Solid attempt volume covering ${coveragePct}% of the exam.`}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* 9 Macro Performance Scorecards (Horizontal Full-Width Cards with Optimal Height) */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
-            {/* 1. Overall Exam Readiness */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid var(--primary-red)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: 'var(--primary-red)',
-                      backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.15)' : 'var(--bg-subtle)',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 01
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Overall Exam Readiness
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Qualification Target Benchmark</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--primary-red)' }}>
-                    {icrs?.icrs_score != null ? icrs.icrs_score : '—'} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>/ 100</span>
-                  </div>
-                  {(() => {
-                    const b = getBadgeStyle(icrs?.readiness_label || icrs?.classification || 'Competitive Benchmark Ready');
-                    return (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: 'var(--radius)',
-                          backgroundColor: b.bg,
-                          color: b.color,
-                          border: `1px solid ${b.border}`,
-                        }}
-                      >
-                        {b.label}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Cutoff Buffer: <strong>{icrs?.cutoff_margin !== undefined ? `${icrs.cutoff_margin > 0 ? '+' : ''}${icrs.cutoff_margin} Marks` : 'On Qualifying Track'}</strong> • Readiness Band: <strong>{icrs?.readiness_label || 'Competitive'}</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.08)' : 'rgba(var(--primary-red-rgb), 0.04)',
-                  borderLeft: '3px solid var(--primary-red)',
-                  border: `1px solid ${isDark ? 'rgba(var(--primary-red-rgb), 0.2)' : 'rgba(var(--primary-red-rgb), 0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary-red)', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.exam_readiness_insight || aiInsights.benchmark_verdict || icrs?.interpretation || 'Multi-factor readiness index evaluating net score against qualification benchmarks.'}
-              </div>
-              {renderInfoToggle('icrs_info', 'Comprehensive multi-factor readiness score.', 'Evaluates your net score against historical cutoffs, attempt accuracy, and elimination discipline.', 'Score > 70 indicates competitive prelims readiness.')}
-            </div>
-
-            {/* 2. Knowledge Depth & Mastery */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #3A8B53',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: '#3A8B53',
-                      backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#f0fdf4',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 02
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Knowledge Depth & Mastery
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Conceptual Command Across Difficulty</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: '#3A8B53' }}>
-                    {irt?.percentile_rank ? `Top ${(100 - irt.percentile_rank).toFixed(1)}% Benchmark` : 'Competent Tier'}
-                  </div>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                      padding: '3px 10px',
-                      borderRadius: 'var(--radius)',
-                      backgroundColor: 'rgba(16,185,129,0.15)',
-                      color: '#3A8B53',
-                      border: '1px solid rgba(16,185,129,0.3)',
-                    }}
-                  >
-                    {irt?.ability_label || 'Competent Tier'}
-                  </span>
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Estimated Percentile: <strong>{irt?.percentile_rank ?? 50.0}%</strong> • Mastery Status: <strong style={{ color: '#3A8B53' }}>{irt?.ability_label || 'Competent'}</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(16,185,129,0.08)' : 'rgba(16,185,129,0.04)',
-                  borderLeft: '3px solid #3A8B53',
-                  border: `1px solid ${isDark ? 'rgba(16,185,129,0.2)' : 'rgba(16,185,129,0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#3A8B53', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.knowledge_depth_insight || 'Measures underlying conceptual strength independently of question difficulty variations.'}
-              </div>
-              {renderInfoToggle('irt_info', 'Estimates true underlying ability independently of paper difficulty.', 'Calculates how consistently you answer moderate and high-difficulty questions correctly.', 'Percentile > 75% represents competitive benchmark.')}
-            </div>
-
-            {/* 3. Guessing Risk & Confidence */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #F2B623',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: '#F2B623',
-                      backgroundColor: isDark ? 'rgba(245,158,11,0.15)' : '#fefce8',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 03
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Guessing Risk & Confidence
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Educated Eliminations vs Blind Guesses</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: '#F2B623' }}>
-                    {(() => {
-                      const val = gti?.aggregate !== undefined ? gti.aggregate : gti?.aggregate_gti !== undefined ? gti.aggregate_gti : 0.15;
-                      return `${(val * 100).toFixed(1)}% Guess Rate`;
-                    })()}
-                  </div>
-                  {(() => {
-                    const b = getBadgeStyle(gti?.label || gti?.category || 'CONTROLLED_CALCULATED_RISK');
-                    return (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: 'var(--radius)',
-                          backgroundColor: b.bg,
-                          color: b.color,
-                          border: `1px solid ${b.border}`,
-                        }}
-                      >
-                        {b.label}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Instinct Profile: <strong>{gti?.label || 'Controlled Risk'}</strong> • Discipline Threshold: <strong>Target &lt; 20%</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(245,158,11,0.08)' : 'rgba(245,158,11,0.04)',
-                  borderLeft: '3px solid #F2B623',
-                  border: `1px solid ${isDark ? 'rgba(245,158,11,0.2)' : 'rgba(245,158,11,0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#F2B623', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.guessing_and_confidence_insight || gti?.recommendation || 'Differentiates educated 50:50 eliminations from blind impulsive guesses under time pressure.'}
-              </div>
-              {renderInfoToggle('gti_info', 'Ratio of rushed guesses versus thoughtful attempts.', 'Evaluates response times against minimum cognitive thresholds.', 'Guess rate < 20% indicates controlled exam discipline.')}
-            </div>
-
-            {/* 4. Elimination Accuracy */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #8b5cf6',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: '#8b5cf6',
-                      backgroundColor: isDark ? 'rgba(139,92,246,0.15)' : '#faf5ff',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 04
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Elimination Accuracy
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Accuracy on 50:50 Pruned Choices</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: '#8b5cf6' }}>
-                    {(() => {
-                      const rawScore = oeei?.oeei_score_pct ?? (oeei?.oeei_score !== undefined ? (oeei.oeei_score <= 1.0 ? oeei.oeei_score * 100 : oeei.oeei_score) : 70);
-                      return `${Math.round(rawScore)}% Conversion`;
-                    })()}
-                  </div>
-                  {(() => {
-                    const b = getBadgeStyle(oeei?.elimination_rating || oeei?.elimination_efficiency_rating || 'HIGH_TACTICAL_PRECISION');
-                    return (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: 'var(--radius)',
-                          backgroundColor: b.bg,
-                          color: b.color,
-                          border: `1px solid ${b.border}`,
-                        }}
-                      >
-                        {b.label}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Elimination Rating: <strong>{oeei?.elimination_rating || 'High Precision'}</strong> • Target: <strong>&gt; 70% Conversion</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(139,92,246,0.08)' : 'rgba(139,92,246,0.04)',
-                  borderLeft: '3px solid #8b5cf6',
-                  border: `1px solid ${isDark ? 'rgba(139,92,246,0.2)' : 'rgba(139,92,246,0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#8b5cf6', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.elimination_skill_insight || 'Measures how reliably you convert 50:50 elimination choices into net positive marks.'}
-              </div>
-              {renderInfoToggle('oeei_info', 'Option elimination conversion rate.', 'Measures accuracy on questions after eliminating 1 or 2 options.', 'Conversion > 70% indicates strong analytical pruning.')}
-            </div>
-
-            {/* 5. Cognitive Stamina */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #06b6d4',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: '#06b6d4',
-                      backgroundColor: isDark ? 'rgba(6,182,212,0.15)' : '#ecfeff',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 05
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Cognitive Stamina
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Focus & Precision Across Duration</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: '#06b6d4' }}>
-                    {satoi?.satoi_score ?? 80} / 100 Stamina
-                  </div>
-                  {(() => {
-                    const b = getBadgeStyle(satoi?.stamina_label || satoi?.cognitive_stamina_status || 'STABLE_COGNITIVE_STAMINA');
-                    return (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: 'var(--radius)',
-                          backgroundColor: b.bg,
-                          color: b.color,
-                          border: `1px solid ${b.border}`,
-                        }}
-                      >
-                        {b.label}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Endurance Profile: <strong>{satoi?.stamina_label || 'Stable Focus'}</strong> • Late Exam Stability: <strong>Maintained</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(6,182,212,0.08)' : 'rgba(6,182,212,0.04)',
-                  borderLeft: '3px solid #06b6d4',
-                  border: `1px solid ${isDark ? 'rgba(6,182,212,0.2)' : 'rgba(6,182,212,0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#06b6d4', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.stamina_and_consistency_insight || satoi?.recommendation || 'Evaluates whether your attempt accuracy and focus remained stable across all quarters of the paper.'}
-              </div>
-              {renderInfoToggle('satoi_info', 'Cognitive endurance across paper quartiles.', 'Compares accuracy in early questions versus late questions taking unattempted questions into account.', 'Score > 75 represents stable 2-hour test stamina.')}
-            </div>
-
-            {/* 6. Pacing & Speed Management */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #ec4899',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: '#ec4899',
-                      backgroundColor: isDark ? 'rgba(236,72,153,0.15)' : '#fdf2f8',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 06
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Pacing & Speed Management
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Time Allocation & Velocity per Question (Telemetry Calibrated)</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: 24, fontWeight: 900, color: '#ec4899' }}>
-                    ~{pacing?.avg_time_per_question_sec ? Math.round(pacing.avg_time_per_question_sec) : 60}s <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>/ question</span>
-                  </div>
-                  {(() => {
-                    const b = getBadgeStyle(pacing?.pacing_classification || pacing?.pacing_status || 'BALANCED_PACING');
-                    return (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: 'var(--radius)',
-                          backgroundColor: b.bg,
-                          color: b.color,
-                          border: `1px solid ${b.border}`,
-                        }}
-                      >
-                        {b.label}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                Time Utilization: <strong>{pacing?.time_utilization_pct || 90}% of Duration</strong> • Benchmark Pace: <strong>60–72s / question</strong>
-              </div>
-
-              <div
-                style={{
-                  padding: '9px 14px',
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: isDark ? 'rgba(236,72,153,0.08)' : 'rgba(236,72,153,0.04)',
-                  borderLeft: '3px solid #ec4899',
-                  border: `1px solid ${isDark ? 'rgba(236,72,153,0.2)' : 'rgba(236,72,153,0.15)'}`,
-                  borderLeftWidth: 3,
-                  fontSize: 12.5,
-                  color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#ec4899', textTransform: 'uppercase', marginBottom: 2 }}>
-                  💡 Mentor's Diagnostic Context
-                </div>
-                {aiInsights.pacing_and_time_insight || 'Tracks whether you allocated sufficient time per question without running into end-of-test time pressure.'}
-              </div>
-              {renderInfoToggle('pacing_info', 'Time management across the full paper.', 'Tracks whether you allocated sufficient time per question without running into end-of-test time pressure.', 'Ideal average pace is 60–75s per question for UPSC GS1.')}
-            </div>
-
-            {/* 7. Decision Consistency & Changing Answers */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #f43f5e',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              {(() => {
-                const totalSwitches = switchRegret?.total_switches ?? switchRegret?.switch_frequency ?? questionsList.filter((q) => q.is_option_switched || (q.option_switch_count && q.option_switch_count > 0)).length;
-                const posSwitches = switchRegret?.positive_switches ?? 0;
-                const negSwitches = switchRegret?.negative_regret_switches ?? 0;
-                const wrongToWrong = switchRegret?.wrong_to_wrong_switches ?? Math.max(0, totalSwitches - posSwitches - negSwitches);
-                const netImpact = switchRegret?.net_score_impact !== undefined ? Number(switchRegret.net_score_impact) : (Math.round((posSwitches * 2.6667 - negSwitches * 2.6667) * 100) / 100);
-
-                return (
-                  <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 900,
-                            color: '#f43f5e',
-                            backgroundColor: isDark ? 'rgba(244,63,94,0.15)' : '#fff1f2',
-                            padding: '3px 8px',
-                            borderRadius: 'var(--radius)',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          Metric 07
-                        </span>
-                        <div>
-                          <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                            Answer Changing Impact
-                          </h3>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Outcome & Marks Impact of Changing Options</div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{ fontSize: 24, fontWeight: 900, color: netImpact >= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                          {netImpact >= 0 ? `+${netImpact}` : netImpact} Marks <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Net Impact</span>
-                        </div>
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            padding: '3px 10px',
-                            borderRadius: 'var(--radius)',
-                            backgroundColor: netImpact >= 0 ? 'rgba(16,185,129,0.15)' : 'rgba(244,63,94,0.15)',
-                            color: netImpact >= 0 ? '#3A8B53' : '#f43f5e',
-                            border: `1px solid ${netImpact >= 0 ? 'rgba(16,185,129,0.3)' : 'rgba(244,63,94,0.3)'}`,
-                          }}
-                        >
-                          {totalSwitches === 0 ? 'Zero Switches' : netImpact >= 0 ? 'Net Positive' : 'Switch Regret'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                      Changed: <strong>{totalSwitches} questions</strong> (Right→Wrong: <strong style={{ color: 'var(--primary-red)' }}>{negSwitches}</strong>, Wrong→Right: <strong style={{ color: '#3A8B53' }}>{posSwitches}</strong>, Wrong→Wrong: <strong style={{ color: '#F2B623' }}>{wrongToWrong}</strong>)
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '9px 14px',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: isDark ? 'rgba(244,63,94,0.08)' : 'rgba(244,63,94,0.04)',
-                        borderLeft: '3px solid #f43f5e',
-                        border: `1px solid ${isDark ? 'rgba(244,63,94,0.2)' : 'rgba(244,63,94,0.15)'}`,
-                        borderLeftWidth: 3,
-                        fontSize: 12.5,
-                        color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#f43f5e', textTransform: 'uppercase', marginBottom: 2 }}>
-                        💡 Mentor's Diagnostic Context
-                      </div>
-                      {aiInsights.decision_confidence_insight || 'Measures whether second-guessing and switching options produced positive gains or costly negative penalties.'}
-                    </div>
-                  </>
-                );
-              })()}
-              {renderInfoToggle('switch_info', 'Measures the cost vs benefit of second-guessing.', 'Tracks whether switching answers produced point gains or costly negative marking.', 'Only change answers when you find concrete factual evidence.')}
-            </div>
-
-            {/* 8. Trap Resistance */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #a855f7',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              {(() => {
-                const nearMiss = questionsList.filter((q) => {
-                  const c = q.closeness_score_awarded ?? q.closeness_score ?? 0;
-                  const label = q.closeness_classification || '';
-                  return !getQuestionState(q).isCorr && ((c >= 0.33 && c < 0.99) || label.includes('High-Closeness') || label.includes('Near-Correct') || label.includes('Moderate'));
-                }).length || (distractor?.high_closeness_count ?? 0);
-
-                const cogTraps = questionsList.filter((q) => {
-                  const c = q.closeness_score_awarded ?? q.closeness_score ?? 0;
-                  const label = q.closeness_classification || '';
-                  return !getQuestionState(q).isCorr && (c < 0.0 || label.includes('Misleading') || label.includes('Trap') || label.includes('Inverse') || label.includes('Contradictory'));
-                }).length || (distractor?.misleading_distractor_count ?? 0);
-
-                const totalTrapsFallen = nearMiss + cogTraps;
-                const totalQCount = Math.max(1, questionsList.length || 10);
-                const trapResistancePct = Math.max(0, Math.min(100, Math.round((1.0 - (totalTrapsFallen / totalQCount)) * 100)));
-
-                return (
-                  <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 900,
-                            color: '#a855f7',
-                            backgroundColor: isDark ? 'rgba(168,85,247,0.15)' : '#faf5ff',
-                            padding: '3px 8px',
-                            borderRadius: 'var(--radius)',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          Metric 08
-                        </span>
-                        <div>
-                          <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                            Trap Resistance
-                          </h3>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Distractor & Extreme Keyword Avoidance (Closeness Score Evaluated)</div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{ fontSize: 24, fontWeight: 900, color: '#a855f7' }}>
-                          {trapResistancePct} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>/ 100 Resistance</span>
-                        </div>
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            padding: '3px 10px',
-                            borderRadius: 'var(--radius)',
-                            backgroundColor: 'rgba(168,85,247,0.15)',
-                            color: '#a855f7',
-                            border: '1px solid rgba(168,85,247,0.3)',
-                          }}
-                        >
-                          {trapResistancePct >= 80 ? 'Trap Shield' : trapResistancePct >= 60 ? 'Moderate Shield' : 'Trap Vulnerable'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                      Near-Miss Distractors: <strong>{nearMiss}</strong> • Statement Traps: <strong>{cogTraps} Detected</strong> • Traps Deflected: <strong>{totalQCount - totalTrapsFallen} / {totalQCount}</strong>
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '9px 14px',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: isDark ? 'rgba(168,85,247,0.08)' : 'rgba(168,85,247,0.04)',
-                        borderLeft: '3px solid #a855f7',
-                        border: `1px solid ${isDark ? 'rgba(168,85,247,0.2)' : 'rgba(168,85,247,0.15)'}`,
-                        borderLeftWidth: 3,
-                        fontSize: 12.5,
-                        color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#a855f7', textTransform: 'uppercase', marginBottom: 2 }}>
-                        💡 Mentor's Diagnostic Context
-                      </div>
-                      {aiInsights.trap_resistance_insight || (totalTrapsFallen === 0 ? 'You exhibit strong trap resistance, successfully avoiding high-closeness and inverse fact distractors in the questions you chose to answer.' : `Detected ${totalTrapsFallen} trap selections. Strengthen factual boundary precision on extreme statement options.`)}
-                    </div>
-                  </>
-                );
-              })()}
-              {renderInfoToggle('distractor_info', 'Resistance to deceptive distractor options.', 'Detects errors caused by extreme word traps (all, only, never) or partial memory alignment.', 'Resistance > 80 indicates deep conceptual clarity.')}
-            </div>
-
-            {/* 9. Priority Syllabus Action Areas */}
-            <div
-              style={{
-                ...cardStyle,
-                width: '100%',
-                padding: '16px 20px',
-                borderLeft: '5px solid #ef4444',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 900,
-                      color: 'var(--primary-red)',
-                      backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.15)' : '#fef2f2',
-                      padding: '3px 8px',
-                      borderRadius: 'var(--radius)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Metric 09
-                  </span>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      Priority Syllabus Focus
-                    </h3>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>High-Yield Action Areas</div>
-                  </div>
-                </div>
-
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    padding: '3px 10px',
-                    borderRadius: 'var(--radius)',
-                    backgroundColor: 'rgba(var(--primary-red-rgb), 0.15)',
-                    color: 'var(--primary-red)',
-                    border: '1px solid rgba(var(--primary-red-rgb), 0.3)',
-                  }}
-                >
-                  Urgent Action
-                </span>
-              </div>
-
-              {(() => {
-                const weakSpotsList: string[] =
-                  (report as any)?.part_3_aggregated_user_report?.mentorship_insight?.high_yield_weak_spots?.topics ||
-                  (report as any)?.part_2_exam_macro_scorecard?.mentorship_insight?.high_yield_weak_spots?.topics ||
-                  (report as any)?.part_2_taxonomy_analysis?.weakest_topics ||
-                  taxonomyData.filter((t) => (t.accuracy_percentage ?? 100) < 65).map((t) => t.taxonomy_name) ||
-                  [];
-                const urgentLabel =
-                  weakSpotsList.length > 0
-                    ? weakSpotsList.slice(0, 4).join(', ')
-                    : 'All evaluated topics above qualifying threshold';
-
-                return (
-                  <>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: weakSpotsList.length > 0 ? 'var(--primary-red)' : '#3A8B53' }}>
-                      {urgentLabel}
-                    </div>
-
-                    <div
-                      style={{
-                        padding: '9px 14px',
-                        borderRadius: 'var(--radius)',
-                        backgroundColor: isDark ? 'rgba(var(--primary-red-rgb), 0.08)' : 'rgba(var(--primary-red-rgb), 0.04)',
-                        borderLeft: '3px solid #ef4444',
-                        border: `1px solid ${isDark ? 'rgba(var(--primary-red-rgb), 0.2)' : 'rgba(var(--primary-red-rgb), 0.15)'}`,
-                        borderLeftWidth: 3,
-                        fontSize: 12.5,
-                        color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary-red)', textTransform: 'uppercase', marginBottom: 2 }}>
-                        💡 Mentor's Diagnostic Context
-                      </div>
-                      {aiInsights.critical_vulnerabilities?.[0] || 'Focus on high-yield revision tasks listed below to maximize your score.'}
-                    </div>
-                  </>
-                );
-              })()}
-              {renderInfoToggle('urgency_info', 'Identifies weak syllabus nodes falling below 60% accuracy.', 'Generates targeted practice items to fix conceptual gaps.', 'Reviewing flagged areas within 3 days restores retention.')}
-            </div>
-          </div>
-
-          {/* Single Exam Dedicated Visualizer Graphs (Pacing Velocity Curve & Quartile Stamina Fatigue Curve) */}
-          {questionsList.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 20, marginTop: 4 }}>
-              {/* Visualizer 1: Per-Question Pacing Velocity Curve */}
-              <div style={cardStyle}>
-                <div style={{ marginBottom: 14 }}>
-                  <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                    ⚡ Pacing & Time Allocation Curve per Question
-                  </h3>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                    Tracks actual time spent (seconds) on each question compared against the 60s benchmark pace.
-                  </p>
-                </div>
-                <div style={{ height: 240, width: '100%' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={questionsList.map((q, i) => {
-                        const st = getQuestionState(q);
-                        const t = Number(q.time_taken_seconds || 0);
-                        return {
-                          qNum: `Q${q.question_number || i + 1}`,
-                          time_taken: t,
-                          target_pace: 60,
-                          status: st.isCorr ? 'Correct' : st.isInc ? 'Incorrect' : 'Unattempted',
-                        };
-                      })}
-                      margin={{ top: 10, right: 10, left: -15, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'} />
-                      <XAxis dataKey="qNum" tick={{ fontSize: 10, fill: 'var(--text-muted)' }} interval={Math.max(0, Math.floor(questionsList.length / 10))} />
-                      <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} unit="s" />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: isDark ? 'var(--deep-navy)' : 'var(--bg-card)',
-                          borderColor: isDark ? 'var(--text-secondary)' : 'var(--border-color)',
-                          borderRadius: 'var(--radius)',
-                          fontSize: 12,
-                        }}
-                        formatter={(val: any, name: any) => [`${val}s`, name === 'time_taken' ? 'Time Spent' : 'Target Pace']}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Area type="monotone" dataKey="time_taken" name="Time Spent (s)" stroke="var(--primary-red)" fill="rgba(var(--primary-red-rgb), 0.2)" strokeWidth={2} />
-                      <Line type="monotone" dataKey="target_pace" name="Target Pace (60s)" stroke="#F2B623" strokeDasharray="4 4" strokeWidth={2} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Visualizer 2: Cognitive Stamina & Endurance Fatigue Curve (Quartiles) */}
-              <div style={cardStyle}>
-                <div style={{ marginBottom: 14 }}>
-                  <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                    🔋 Cognitive Stamina & Accuracy Across Test Quartiles
-                  </h3>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                    Compares precision across all 4 quarters of the paper to identify late-exam mental fatigue.
-                  </p>
-                </div>
-                <div style={{ height: 240, width: '100%' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={(() => {
-                        const totalQ = questionsList.length || 4;
-                        const qSize = Math.max(1, Math.ceil(totalQ / 4));
-                        const quartiles = [
-                          { name: 'Q1 (0-25%)', questions: questionsList.slice(0, qSize) },
-                          { name: 'Q2 (25-50%)', questions: questionsList.slice(qSize, qSize * 2) },
-                          { name: 'Q3 (50-75%)', questions: questionsList.slice(qSize * 2, qSize * 3) },
-                          { name: 'Q4 (75-100%)', questions: questionsList.slice(qSize * 3) },
-                        ];
-                        return quartiles.map((q) => {
-                          const att = q.questions.filter((item) => getQuestionState(item).isAtt);
-                          const corr = q.questions.filter((item) => getQuestionState(item).isCorr).length;
-                          const acc = att.length > 0 ? Math.round((corr / att.length) * 100) : 0;
-                          const avgT = q.questions.length > 0 ? Math.round(q.questions.reduce((a, b) => a + Number(b.time_taken_seconds || 0), 0) / q.questions.length) : 0;
-                          return {
-                            quartile: q.name,
-                            accuracy: acc,
-                            avg_time: avgT,
-                          };
-                        });
-                      })()}
-                      margin={{ top: 10, right: 10, left: -15, bottom: 0 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'} />
-                      <XAxis dataKey="quartile" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                      <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} unit="%" />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: isDark ? 'var(--deep-navy)' : 'var(--bg-card)',
-                          borderColor: isDark ? 'var(--text-secondary)' : 'var(--border-color)',
-                          borderRadius: 'var(--radius)',
-                          fontSize: 12,
-                        }}
-                        formatter={(val: any) => [`${val}%`, 'Accuracy']}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="accuracy" name="Quarter Accuracy %" fill="#06b6d4" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <PaperAnalysisSection questions={questionsList} getQuestionState={getQuestionState} />
       )}
 
       {/* ──────────────────────────────────────────────────────────────────────────
@@ -3443,54 +2310,50 @@ export function PsychometricReportView({
                     gap: 12,
                   }}
                 >
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {[
-                      { id: 'all', label: `All (${questionsList.length})` },
-                      {
-                        id: 'attempted',
-                        label: `Attempted (${questionsList.filter((q) => getQuestionState(q).isAtt).length})`,
-                      },
-                      {
-                        id: 'correct',
-                        label: `Correct (${questionsList.filter((q) => getQuestionState(q).isCorr).length})`,
-                      },
-                      {
-                        id: 'incorrect',
-                        label: `Incorrect (${questionsList.filter((q) => getQuestionState(q).isInc).length})`,
-                      },
-                      {
-                        id: 'unattempted',
-                        label: `Unattempted (${questionsList.filter((q) => getQuestionState(q).isUnatt).length})`,
-                      },
-                    ].map((f) => (
-                      <button
-                        key={f.id}
-                        onClick={() => {
-                          setQuestionFilter(f.id as any);
-                          setQuestionPage(1);
-                        }}
-                        style={{
-                          padding: '8px 16px',
-                          borderRadius: 'var(--radius)',
-                          border:
-                            questionFilter === f.id
-                              ? '1px solid var(--primary-red)'
-                              : `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)'}`,
-                          backgroundColor:
-                            questionFilter === f.id
-                              ? 'var(--primary-red)'
-                              : isDark
-                                ? 'rgba(255,255,255,0.04)'
-                                : 'var(--bg-card)',
-                          color: questionFilter === f.id ? 'var(--bg-card)' : isDark ? 'var(--border-color)' : 'var(--text-secondary)',
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    {(() => {
+                      // Status counts follow the picked subjects, so they always match the list below
+                      const inSubjects = questionSubjectsPicked.length
+                        ? questionsList.filter((q) => questionSubjectsPicked.includes(questionSubject(q)))
+                        : questionsList;
+                      const statusOptions = [
+                        { value: 'attempted', label: 'Attempted' },
+                        { value: 'correct', label: 'Correct' },
+                        { value: 'incorrect', label: 'Incorrect' },
+                        { value: 'unattempted', label: 'Unattempted' },
+                      ].map((o) => ({ ...o, count: inSubjects.filter((q) => matchesStatus(q, o.value)).length }));
+                      return (
+                        <>
+                          <FilterMultiSelect
+                            label="Status"
+                            allLabel={`All Questions (${inSubjects.length})`}
+                            pluralNoun="Statuses"
+                            searchPlaceholder="Search status..."
+                            value={questionStatuses}
+                            options={statusOptions}
+                            onChange={(next) => { setQuestionStatuses(next); setQuestionPage(1); }}
+                          />
+                          <FilterMultiSelect
+                            label="Subject"
+                            allLabel={`All Subjects (${questionsList.length})`}
+                            pluralNoun="Subjects"
+                            searchPlaceholder="Search subject..."
+                            value={questionSubjectsPicked}
+                            options={questionSubjects.map((sub) => ({ value: sub.name, label: sub.name, count: sub.count }))}
+                            onChange={(next) => { setQuestionSubjectsPicked(next); setQuestionPage(1); }}
+                          />
+                          {(questionStatuses.length > 0 || questionSubjectsPicked.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => { setQuestionStatuses([]); setQuestionSubjectsPicked([]); setQuestionPage(1); }}
+                              style={{ height: 42, padding: '0 14px', borderRadius: 'var(--radius)', border: '1px solid var(--border-color)', backgroundColor: 'transparent', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                            >
+                              Clear filters
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {filteredQuestions.length > questionPageSize && (
@@ -4184,17 +3047,6 @@ export function PsychometricReportView({
                                   >
                                     <div
                                       style={{
-                                        fontSize: 12,
-                                        fontWeight: 800,
-                                        color: 'var(--text-muted)',
-                                        textTransform: 'uppercase',
-                                        marginBottom: 6,
-                                      }}
-                                    >
-                                      📝 Step-by-Step Authoritative Solution
-                                    </div>
-                                    <div
-                                      style={{
                                         fontSize: 13.5,
                                         color: isDark ? 'var(--border-color)' : 'var(--text-secondary)',
                                         lineHeight: 1.6,
@@ -4449,7 +3301,7 @@ export function PsychometricReportView({
                 marginBottom: 16,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+              {/* <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
                 <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>Mastery Zones:</span>
                 <span style={{ color: '#3A8B53', fontWeight: 700 }}>🟢 Mastered (≥85%)</span>
                 <span style={{ color: 'var(--primary-red)', fontWeight: 700 }}>🔵 Strong (70–84%)</span>
@@ -4462,7 +3314,7 @@ export function PsychometricReportView({
                 <span style={{ color: '#3A8B53', fontWeight: 700 }}>⚡ Optimal (0.7x–1.35x)</span>
                 <span style={{ color: 'var(--primary-red)', fontWeight: 700 }}>⏳ Bottleneck (&gt;1.35x)</span>
                 <span style={{ color: '#8b5cf6', fontWeight: 700 }}>💨 Rapid (&lt;0.7x)</span>
-              </div>
+              </div> */}
             </div>
 
 

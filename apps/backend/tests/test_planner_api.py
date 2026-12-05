@@ -81,7 +81,7 @@ async def _seed(session: AsyncSession):
     pro, free, other = await _add(session, student("Pro")), await _add(session, student("Free")), await _add(session, student("Other"))
     session.add_all([StudentProfile(user_id=pro.id, subscription_tier=SubscriptionTier.PREMIUM, target_exam="UPSC CSE"),
                      StudentProfile(user_id=free.id, subscription_tier=SubscriptionTier.FREE, target_exam="MPSC Rajyaseva"),
-                     StudentProfile(user_id=other.id, subscription_tier=SubscriptionTier.PREMIUM)])
+                     StudentProfile(user_id=other.id, subscription_tier=SubscriptionTier.PREMIUM, target_exam="MPSC Rajyaseva")])
     await session.commit()
     _state.update(pro=pro.id, free=free.id, other=other.id, sub=subtopics)
 
@@ -116,8 +116,8 @@ async def test_exams_syllabus_and_estimate(client):
     assert [g["code"] for g in exams["exam_types"]] == ["upsc", "mpsc"]
     assert [x["label"] for x in exams["exam_types"][0]["syllabi"]] == ["UPSC Prelims", "UPSC Mains"]
     assert exams["default_syllabus_id"] == PRELIMS
-    free = (await client.get(f"{API}/exams", headers=_h("free"))).json()
-    assert free["exam_types"][0]["code"] == "mpsc" and free["default_syllabus_id"] == MPSC_PRE
+    mpsc_student = (await client.get(f"{API}/exams", headers=_h("other"))).json()
+    assert mpsc_student["exam_types"][0]["code"] == "mpsc" and mpsc_student["default_syllabus_id"] == MPSC_PRE
     syl = (await client.get(f"{API}/syllabus/{PRELIMS}", headers=_h())).json()
     assert syl["exam"]["label"] == "UPSC Prelims"
     assert syl["total"] == 8 and syl["percent"] == 0 and [s["name"] for s in syl["subjects"]] == ["Polity", "Economy"]
@@ -130,15 +130,13 @@ async def test_exams_syllabus_and_estimate(client):
 
 @pytest.mark.anyio
 async def test_free_plan_limits(client):
-    res = await client.post(f"{API}/generate", json={**PLAN, "days": 30}, headers=_h("free"))
+    # The whole study planner is Pro (Premium or the sign-up free trial, which conftest turns off here)
+    res = await client.post(f"{API}/generate", json=PLAN, headers=_h("free"))
     assert res.status_code == 403 and res.json()["detail"]["code"] == "PRO_STUDY_PLANNER"
-    assert (await client.post(f"{API}/generate", json={**PLAN, "weak_first": True}, headers=_h("free"))).status_code == 403
-    assert (await client.post(f"{API}/generate", json=PLAN, headers=_h("free"))).status_code == 200
-    for path in ("/share", "/revision-plan/add"):
+    for path in ("/share", "/revision-plan/add", "/catch-up"):
         assert (await client.post(f"{API}{path}", headers=_h("free"))).status_code == 403
-    assert (await client.get(f"{API}/plan-tasks", headers=_h("free"))).status_code == 403
-    settings = (await client.get(f"{API}/settings", headers=_h("free"))).json()
-    assert settings["pro"] is False and settings["prefs"]["days"] == 5
+    for path in ("/exams", "/settings", "/overview", "/plan-tasks", "/tracker"):
+        assert (await client.get(f"{API}{path}", headers=_h("free"))).status_code == 403
 
 
 @pytest.mark.anyio
@@ -276,8 +274,9 @@ async def test_free_students_cannot_import_long_plans_and_shares_carry_only_the_
     await client.post(f"{API}/generate", json={**PLAN, "days": 3}, headers=_h("other"))
     await client.post(f"{API}/generate", json={**PLAN, "days": 20}, headers=_h("other"))  # replaces the 3-day plan
     token = (await client.post(f"{API}/share", headers=_h("other"))).json()["token"]
-    summary = (await client.get(f"{API}/share/{token}", headers=_h("free"))).json()
+    summary = (await client.get(f"{API}/share/{token}", headers=_h())).json()
     assert summary["days"] == 20
+    assert (await client.get(f"{API}/share/{token}", headers=_h("free"))).status_code == 403
     res = await client.post(f"{API}/share/{token}/import", headers=_h("free"))
     assert res.status_code == 403 and res.json()["detail"]["code"] == "PRO_STUDY_PLANNER"
     assert (await client.post(f"{API}/share/{token}/import", headers=_h())).status_code == 200

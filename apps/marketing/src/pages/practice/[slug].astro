@@ -1,0 +1,274 @@
+---
+/**
+ * Free PYQ practice for one exam, opened by "Practise free" on the exam cards.
+ * Three ways in: a past year's paper, one subject across all years, and a frequency analysis
+ * (which subjects and topics come up year after year). Every link starts a free guest test.
+ * Data: GET /public/exams/{examCode}/pyq-analysis, read when the page is built.
+ */
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import { breadcrumbLd } from '../../lib/jsonld';
+import { api, type PyqAnalysis } from '../../lib/api';
+
+export async function getStaticPaths() {
+  const exams = await getCollection('exams');
+  return exams.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const d = entry.data;
+const path = `/practice/${entry.id}`;
+const crumbs = [
+  { name: 'Home', path: '/' },
+  { name: 'Exams', path: '/exams' },
+  { name: d.shortName, path: `/exams/${entry.id}` },
+  { name: 'PYQ practice', path },
+];
+
+let data: PyqAnalysis | null = null;
+if (d.examCode) {
+  try {
+    data = await api.pyqAnalysis(d.examCode);
+  } catch (err) {
+    console.error(`practice page ${entry.id}: could not load PYQ analysis`, err);
+  }
+}
+
+/** A free guest test for this exam, narrowed by year, subject and/or topic. */
+const practice = (filters: { year?: number; subject?: string; topic?: string } = {}) => {
+  const p = new URLSearchParams({ exam: d.practiceExam, locked: 'true', count: '10' });
+  if (filters.year) p.set('year', String(filters.year));
+  if (filters.subject) p.set('subject', filters.subject);
+  if (filters.topic) p.set('topic', filters.topic);
+  return `/guest-exam?${p.toString()}`;
+};
+
+const fmt = (n: number) => n.toLocaleString('en-IN');
+const years = data?.years ?? [];
+const yearsAsc = [...years].map((y) => y.year).sort((a, b) => a - b);
+const yearRange = yearsAsc.length ? (yearsAsc.length === 1 ? String(yearsAsc[0]) : `${yearsAsc[0]}–${yearsAsc[yearsAsc.length - 1]}`) : null;
+const subjects = data?.subjects ?? [];
+const topSubjectCount = subjects[0]?.questions ?? 0;
+const taggedTotal = subjects.reduce((s, x) => s + x.questions, 0);
+const heatMax = Math.max(1, ...subjects.flatMap((s) => Object.values(s.by_year)));
+const topics = data?.topics ?? [];
+const hasData = !!data && data.total_questions > 0;
+
+const title = `${d.shortName} PYQ Practice: Year-wise, Subject-wise & Frequency Analysis`;
+const description = `Free ${d.shortName} previous year question practice: take a past paper year-wise, practise one subject, and see which topics repeat most.`.slice(0, 170);
+---
+
+<BaseLayout title={title} description={description} jsonLd={[breadcrumbLd(crumbs)]}>
+  <section class="landing-section-padding mk-page-hero">
+    <div class="landing-container pq-wrap">
+      <Breadcrumbs items={crumbs} />
+      <div class="section-label">{d.icon} {d.shortName}</div>
+      <h1 class="section-heading pq-h1">{d.shortName} PYQ Practice</h1>
+      <p class="pq-lead">
+        Practise real previous year questions three ways: a full year's paper, one subject at a time, or the topics that come up again and again.
+        Free tests have up to 10 questions, with solutions; no sign-up needed.
+      </p>
+
+      {hasData && data && (
+        <ul class="pq-stats" aria-label={`${d.shortName} questions on ExamPlanner`}>
+          <li><b>{data.papers}</b> {data.papers === 1 ? 'paper' : 'papers'}</li>
+          {yearRange && <li><b>{yearRange}</b></li>}
+          <li><b>{fmt(data.total_questions)}</b> questions</li>
+          {subjects.length > 0 && <li><b>{subjects.length}</b> subjects</li>}
+        </ul>
+      )}
+
+      <nav class="pq-tabs" aria-label="Ways to practise">
+        <a href="#year-wise">📅 Year-wise</a>
+        <a href="#subject-wise">📚 Subject-wise</a>
+        <a href="#frequency">📈 Frequency analysis</a>
+      </nav>
+
+      {!hasData && (
+        <div class="mk-card pq-empty">
+          <p>We could not load the {d.shortName} paper list right now.</p>
+          <a href={practice()} class="btn btn-primary touch-target">Start a free {d.shortName} test</a>
+        </div>
+      )}
+
+      {hasData && (
+        <>
+          <section id="year-wise" class="pq-section" aria-labelledby="yw-h">
+            <h2 id="yw-h" class="pq-h2">Year-wise PYQ simulation</h2>
+            <p class="pq-sub">Sit a past paper the way it was set that year.</p>
+            <div class="pq-grid">
+              {years.map((y) => (
+                <a href={practice({ year: y.year })} class="mk-card pq-year">
+                  <span class="pq-year-num">{y.year}</span>
+                  <span class="pq-muted">{fmt(y.questions)} questions</span>
+                  <span class="pq-go">Start paper →</span>
+                </a>
+              ))}
+            </div>
+          </section>
+
+          {subjects.length > 0 && (
+            <section id="subject-wise" class="pq-section" aria-labelledby="sw-h">
+              <h2 id="sw-h" class="pq-h2">Subject-wise practice</h2>
+              <p class="pq-sub">Every {d.shortName} question on one subject, across all years. The bar shows its share of the paper.</p>
+              <div class="pq-grid pq-grid-wide">
+                {subjects.map((s) => (
+                  <a href={practice({ subject: s.name })} class="mk-card pq-subject">
+                    <div class="pq-subject-top">
+                      <span class="pq-subject-name">{s.name}</span>
+                      <span class="pq-muted">{fmt(s.questions)} Qs</span>
+                    </div>
+                    <div class="pq-bar" aria-hidden="true"><span style={`width:${Math.max(4, Math.round((s.questions / topSubjectCount) * 100))}%`}></span></div>
+                    <div class="pq-subject-bottom">
+                      <span class="pq-muted">{taggedTotal ? Math.round((s.questions / taggedTotal) * 100) : 0}% of tagged questions</span>
+                      <span class="pq-go">Practise →</span>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {subjects.length > 0 && (
+            <section id="frequency" class="pq-section" aria-labelledby="fq-h">
+              <h2 id="fq-h" class="pq-h2">PYQ frequency analysis</h2>
+              <p class="pq-sub">How many questions each subject had in each year. Darker means more questions.</p>
+
+              <div class="mk-card pq-heat-wrap">
+                <table class="pq-heat">
+                  <caption class="sr-only">{d.shortName} questions per subject per year</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Subject</th>
+                      {yearsAsc.map((y) => <th scope="col">{y}</th>)}
+                      <th scope="col">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {subjects.map((s) => (
+                      <tr>
+                        <th scope="row"><a href={practice({ subject: s.name })}>{s.name}</a></th>
+                        {yearsAsc.map((y) => {
+                          const n = s.by_year[String(y)] ?? 0;
+                          return (
+                            <td style={n ? `--v:${(n / heatMax).toFixed(3)}` : undefined} class={n ? 'pq-hot' : 'pq-zero'}>
+                              {n ? <a href={practice({ year: y, subject: s.name })} title={`${s.name}, ${y}: ${n} questions`}>{n}</a> : '–'}
+                            </td>
+                          );
+                        })}
+                        <td class="pq-total">{s.questions}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {topics.length > 0 && (
+                <>
+                  <h3 class="pq-h3">Most repeated topics</h3>
+                  <p class="pq-sub">Topics asked in the most years{yearsAsc.length > 1 ? ` (out of ${yearsAsc.length} papers' years)` : ''}. Start with these.</p>
+                  <ol class="pq-topics">
+                    {topics.map((t, i) => (
+                      <li class="mk-card pq-topic">
+                        <span class="pq-rank">{i + 1}</span>
+                        <div class="pq-topic-main">
+                          <div class="pq-topic-name">{t.topic}</div>
+                          <div class="pq-muted">{t.subject} · {t.questions} {t.questions === 1 ? 'question' : 'questions'} · asked in {t.years_count} {t.years_count === 1 ? 'year' : 'years'}</div>
+                          <div class="pq-chips">{t.years.map((y) => <span>{y}</span>)}</div>
+                        </div>
+                        <a href={practice({ subject: t.subject, topic: t.topic })} class="btn btn-ghost touch-target pq-topic-btn">Practise</a>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </section>
+          )}
+        </>
+      )}
+
+      <section class="mk-card pq-cta">
+        <h2>Want full-length papers and your weak areas?</h2>
+        <p>A free account unlocks full papers, topic-wise analytics and your mistake notebook.</p>
+        <a href="/signup" class="btn btn-primary anim-glow touch-target">Create free account</a>
+      </section>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .pq-wrap { max-width: 1100px; }
+  .pq-h1 { font-weight: 800; color: var(--text-main); margin-bottom: 12px; }
+  .pq-lead { color: var(--text-muted); max-width: 720px; margin: 0 0 20px; line-height: 1.6; }
+  .pq-stats { list-style: none; padding: 0; margin: 0 0 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .pq-stats li {
+    font-size: 13px; color: var(--text-muted); padding: 6px 12px; border-radius: 999px;
+    background: var(--bg-card); border: 1px solid var(--border-color);
+  }
+  .pq-stats b { color: var(--text-main); }
+  .pq-tabs {
+    position: sticky; top: 72px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap;
+    padding: 10px 0; margin-bottom: 8px; background: var(--bg-body);
+  }
+  .pq-tabs a {
+    font-size: 14px; font-weight: 700; text-decoration: none; color: var(--text-main);
+    padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border-color); background: var(--bg-card);
+  }
+  .pq-tabs a:hover { border-color: var(--primary-red); color: var(--primary-red); }
+  .pq-section { padding-top: 40px; scroll-margin-top: 130px; }
+  .pq-h2 { font-size: clamp(1.35rem, 2vw + 0.6rem, 1.75rem); font-weight: 800; color: var(--text-main); margin: 0 0 6px; }
+  .pq-h3 { font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 32px 0 6px; }
+  .pq-sub { color: var(--text-muted); margin: 0 0 18px; font-size: 14.5px; }
+  .pq-muted { color: var(--text-muted); font-size: 13px; }
+  .pq-go { color: var(--primary-red); font-weight: 700; font-size: 13.5px; }
+  .pq-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .pq-grid-wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+  .pq-year, .pq-subject {
+    border-radius: 14px; padding: 18px; text-decoration: none; display: flex; flex-direction: column; gap: 6px;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .pq-year:hover, .pq-subject:hover {
+    transform: translateY(-3px); border-color: var(--primary-red); box-shadow: 0 10px 24px rgba(var(--primary-red-rgb), 0.08);
+  }
+  .pq-year-num { font-size: 26px; font-weight: 800; color: var(--text-main); }
+  .pq-subject-top, .pq-subject-bottom { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .pq-subject-name { font-weight: 800; color: var(--text-main); }
+  .pq-bar { height: 8px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; margin: 4px 0; }
+  .pq-bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary-red); }
+  .pq-heat-wrap { border-radius: 14px; overflow-x: auto; padding: 4px; }
+  .pq-heat { border-collapse: separate; border-spacing: 3px; width: 100%; font-size: 13px; }
+  .pq-heat th { font-weight: 700; color: var(--text-muted); padding: 6px 8px; white-space: nowrap; text-align: center; }
+  .pq-heat tbody th { text-align: left; color: var(--text-main); position: sticky; left: 0; background: var(--bg-card); }
+  .pq-heat tbody th a { color: inherit; text-decoration: none; }
+  .pq-heat tbody th a:hover { color: var(--primary-red); }
+  .pq-heat td { text-align: center; border-radius: 6px; min-width: 44px; height: 32px; }
+  .pq-heat td a { display: block; line-height: 32px; color: inherit; text-decoration: none; font-weight: 700; }
+  .pq-hot { background: rgba(var(--primary-red-rgb), calc(0.08 + var(--v) * 0.72)); color: var(--text-main); }
+  .pq-hot:hover { outline: 2px solid var(--primary-red); }
+  .pq-zero { color: var(--text-muted); opacity: 0.5; }
+  .pq-total { font-weight: 800; color: var(--text-main); }
+  .pq-topics { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .pq-topic { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; }
+  .pq-rank {
+    flex-shrink: 0; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center;
+    font-weight: 800; font-size: 13px; background: rgba(var(--primary-red-rgb), 0.1); color: var(--primary-red);
+  }
+  .pq-topic-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .pq-topic-name { font-weight: 700; color: var(--text-main); }
+  .pq-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pq-chips span {
+    font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--bg-subtle);
+    border: 1px solid var(--border-color); color: var(--text-muted);
+  }
+  .pq-topic-btn { padding: 8px 16px; font-size: 13.5px; flex-shrink: 0; }
+  .pq-empty, .pq-cta { border-radius: 16px; padding: 28px; text-align: center; margin-top: 32px; }
+  .pq-empty p, .pq-cta p { color: var(--text-muted); margin: 0 0 16px; }
+  .pq-cta { margin-top: 56px; }
+  .pq-cta h2 { font-size: 22px; font-weight: 800; color: var(--text-main); margin: 0 0 8px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 560px) {
+    .pq-topic { flex-wrap: wrap; }
+    .pq-topic-btn { width: 100%; }
+  }
+</style>

@@ -74,6 +74,11 @@ class ChallengeOptions(BaseModel):
     subject_years: Dict[str, List[int]] = {}
 
 
+class ChallengeQuestionCount(BaseModel):
+    """Published questions a new challenge with the given filters could draw from."""
+    count: int
+
+
 class ChallengePublicPreview(BaseModel):
     id: int
     title: str

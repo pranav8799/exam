@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Swords, Crown, X, Globe, Lock } from 'lucide-react';
+import { Swords, Crown, X, Globe, Lock, Database, AlertTriangle } from 'lucide-react';
 import {
   createChallenge,
   fetchChallengeOptions,
+  fetchChallengeQuestionCount,
   ChallengeQuotaError,
   ChallengeDuration,
   ChallengeOptions,
   CHALLENGE_DURATION_OPTIONS,
 } from '../../services/challengeService';
+import { MultiSelectDropdown } from '../common/MultiSelectDropdown';
 
 const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
 
@@ -50,21 +52,12 @@ const labelStyle: React.CSSProperties = {
   marginBottom: 6,
   display: 'block',
 };
+const hintStyle: React.CSSProperties = { fontWeight: 400, color: 'var(--text-muted)' };
 const twoCol: React.CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
   gap: 14,
 };
-const chipStyle = (on: boolean): React.CSSProperties => ({
-  padding: '6px 14px',
-  borderRadius: 20,
-  cursor: 'pointer',
-  fontSize: 13,
-  fontWeight: 600,
-  border: on ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)',
-  backgroundColor: on ? 'var(--accent-bg)' : 'var(--bg-body)',
-  color: 'var(--text-main)',
-});
 
 export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
   const navigate = useNavigate();
@@ -151,6 +144,22 @@ export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
     setYears((prev) => (prev.includes(year) ? prev.filter((y) => y !== year) : [...prev, year]));
   const toggleSubject = (name: string) =>
     setSubjectNames((prev) => (prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]));
+
+  // Live count of questions the current filters can draw from (null while counting or if it failed)
+  const [matchCount, setMatchCount] = useState<number | null>(null);
+  const [counting, setCounting] = useState(false);
+  useEffect(() => {
+    if (!optionsLoaded) return;
+    let cancelled = false;
+    setCounting(true);
+    const timer = setTimeout(() => {
+      fetchChallengeQuestionCount({ exam_type_ids: examTypeIds, years, subject_names: subjectNames, difficulty: difficulty || undefined })
+        .then((n) => { if (!cancelled) setMatchCount(n); })
+        .finally(() => { if (!cancelled) setCounting(false); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [optionsLoaded, examTypeIds, years, subjectNames, difficulty]);
+  const noMatches = !counting && matchCount === 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,85 +312,71 @@ export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
               </div>
 
               <div>
-                <label style={labelStyle}>
-                  Exams <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(pick one or more, or leave blank for any exam)</span>
-                </label>
+                <span style={labelStyle}>
+                  Exams <span style={hintStyle}>(pick one or more, or leave on all)</span>
+                </span>
                 {options.exams.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     {optionsLoaded ? 'No exams available yet. Questions will be drawn from every exam.' : 'Loading exams…'}
                   </div>
                 ) : (
-                  <div role="group" aria-label="Exams" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {options.exams.map((ex) => {
-                      const on = examTypeIds.includes(ex.id);
-                      return (
-                        <button type="button" key={ex.id} aria-pressed={on} onClick={() => toggleExam(ex.id)} style={chipStyle(on)}>
-                          {ex.name}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <MultiSelectDropdown
+                    ariaLabel="Exams"
+                    allLabel="All exams"
+                    searchable
+                    searchPlaceholder="Search exams..."
+                    value={examTypeIds.map(String)}
+                    options={options.exams.map((ex) => ({ value: String(ex.id), label: ex.name }))}
+                    onToggle={(v) => (v === 'all' ? setExamTypeIds([]) : toggleExam(Number(v)))}
+                  />
                 )}
               </div>
 
-              <div>
-                <label style={labelStyle}>
-                  Subjects <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(pick one or more, or leave blank for all)</span>
-                </label>
-                {availableSubjects.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                    {!optionsLoaded
-                      ? 'Loading subjects…'
-                      : years.length > 0
-                        ? 'No subjects have questions for the selected year(s). Questions will be drawn from the whole exam.'
-                        : selectedExams.length > 0
-                          ? `No subject breakdown is available for ${selectedExams.length === 1 ? 'this exam' : 'these exams'} yet. Questions will be drawn from the whole exam.`
-                          : 'No subjects available yet.'}
-                  </div>
-                ) : (
-                  <div role="group" aria-label="Subjects" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {availableSubjects.map((name) => {
-                      const on = subjectNames.includes(name);
-                      return (
-                        <button
-                          type="button"
-                          key={name}
-                          aria-pressed={on}
-                          onClick={() => toggleSubject(name)}
-                          style={chipStyle(on)}
-                        >
-                          {name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label style={labelStyle}>
-                  Exam Years <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(pick one or more, or leave blank for all)</span>
-                </label>
-                {availableYears.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No year data available yet.</div>
-                ) : (
-                  <div role="group" aria-label="Exam years" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {availableYears.map((y) => {
-                      const on = years.includes(y);
-                      return (
-                        <button
-                          type="button"
-                          key={y}
-                          aria-pressed={on}
-                          onClick={() => toggleYear(y)}
-                          style={chipStyle(on)}
-                        >
-                          {y}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+              <div style={twoCol}>
+                <div>
+                  <span style={labelStyle}>
+                    Subjects <span style={hintStyle}>(optional)</span>
+                  </span>
+                  {availableSubjects.length === 0 ? (
+                    <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                      {!optionsLoaded
+                        ? 'Loading subjects…'
+                        : years.length > 0
+                          ? 'No subjects have questions for the selected year(s). Questions will be drawn from the whole exam.'
+                          : selectedExams.length > 0
+                            ? `No subject breakdown is available for ${selectedExams.length === 1 ? 'this exam' : 'these exams'} yet. Questions will be drawn from the whole exam.`
+                            : 'No subjects available yet.'}
+                    </div>
+                  ) : (
+                    <MultiSelectDropdown
+                      ariaLabel="Subjects"
+                      allLabel="All subjects"
+                      searchable
+                      searchPlaceholder="Search subjects..."
+                      value={subjectNames}
+                      options={availableSubjects.map((name) => ({ value: name, label: name }))}
+                      onToggle={(v) => (v === 'all' ? setSubjectNames([]) : toggleSubject(v))}
+                    />
+                  )}
+                </div>
+                <div>
+                  <span style={labelStyle}>
+                    Exam Years <span style={hintStyle}>(optional)</span>
+                  </span>
+                  {availableYears.length === 0 ? (
+                    <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No year data available yet.</div>
+                  ) : (
+                    <MultiSelectDropdown
+                      ariaLabel="Exam years"
+                      allLabel="All years"
+                      searchable
+                      searchPlaceholder="Search years..."
+                      value={years.map(String)}
+                      options={availableYears.map((y) => ({ value: String(y), label: String(y) }))}
+                      onToggle={(v) => (v === 'all' ? setYears([]) : toggleYear(Number(v)))}
+                    />
+                  )}
+                </div>
               </div>
 
               <div style={twoCol}>
@@ -406,6 +401,36 @@ export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
                     onChange={(e) => setQuestionCount(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))}
                   />
                 </div>
+              </div>
+
+              <div
+                role="status"
+                aria-live="polite"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
+                  borderRadius: 'var(--radius)',
+                  border: `1px solid ${noMatches ? 'var(--accent-border)' : 'var(--border-color)'}`,
+                  backgroundColor: noMatches ? 'var(--accent-bg)' : 'var(--bg-body)',
+                  fontSize: 13, color: 'var(--text-main)',
+                }}
+              >
+                {noMatches
+                  ? <AlertTriangle size={16} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
+                  : <Database size={16} color="var(--text-muted)" style={{ flexShrink: 0 }} />}
+                <span>
+                  {counting || matchCount === null ? (
+                    counting ? 'Counting matching questions…' : 'Could not count matching questions right now.'
+                  ) : matchCount === 0 ? (
+                    <><strong>No questions match</strong> these filters. Try fewer subjects or years, or another exam.</>
+                  ) : (
+                    <>
+                      <strong>{matchCount.toLocaleString()}</strong> {matchCount === 1 ? 'question matches' : 'questions match'} these filters
+                      {questionCount > matchCount
+                        ? <>, so the challenge will have <strong>{matchCount}</strong> instead of {questionCount}.</>
+                        : <>. The challenge picks <strong>{questionCount}</strong> of them at random.</>}
+                    </>
+                  )}
+                </span>
               </div>
 
               <div style={twoCol}>
@@ -501,7 +526,7 @@ export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
             <button
               type="submit"
               form="create-challenge-form"
-              disabled={submitting}
+              disabled={submitting || noMatches}
               style={{
                 backgroundColor: 'var(--accent-primary)',
                 color: '#fff',
@@ -510,8 +535,8 @@ export function CreateChallengeModal({ onClose }: CreateChallengeModalProps) {
                 padding: '11px 22px',
                 fontWeight: 700,
                 fontSize: 14,
-                cursor: submitting ? 'default' : 'pointer',
-                opacity: submitting ? 0.7 : 1,
+                cursor: submitting || noMatches ? 'not-allowed' : 'pointer',
+                opacity: submitting || noMatches ? 0.6 : 1,
               }}
             >
               {submitting ? 'Creating…' : 'Create Challenge'}

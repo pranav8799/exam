@@ -20,6 +20,7 @@ from app.db.models import (
     ExamQuestionReport,
     ExamAttemptReport,
     UserSkillProgressionReport,
+    Question,
 )
 from app.config.logger import setup_logger
 logger = setup_logger("AnalyticsService")
@@ -97,6 +98,43 @@ class AnalyticsService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def _with_question_tags(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        """Copy of the report whose per-question items also carry the paper's Nature, Approach and
+        Core Concept tags (question_nature, question_approach, core_concept_tag).
+
+        Read from the questions table at serve time, so reports computed before the tags existed get
+        them too. Items whose question has no tags are left as they are. The stored report is not changed.
+        """
+        items = report.get("part_1_per_question_analysis") if isinstance(report, dict) else None
+        if not items or not isinstance(items, list):
+            return report
+        ids = set()
+        for it in items:
+            try:
+                ids.add(int(it.get("question_id")))
+            except (TypeError, ValueError, AttributeError):
+                continue
+        if not ids:
+            return report
+        try:
+            rows = (await self.session.exec(
+                select(Question.id, Question.nature_raw, Question.approach_raw, Question.core_concept_raw)
+                .where(col(Question.id).in_(ids))
+            )).all()
+        except Exception as exc:
+            logger.warning(f"Could not load question tags for report: {exc}")
+            return report
+        tags = {str(qid): (nat, app, core) for qid, nat, app, core in rows if nat or app or core}
+        if not tags:
+            return report
+        out_items = []
+        for it in items:
+            t = tags.get(str(it.get("question_id"))) if isinstance(it, dict) else None
+            if t:
+                it = {**it, "question_nature": t[0], "question_approach": t[1], "core_concept_tag": t[2]}
+            out_items.append(it)
+        return {**report, "part_1_per_question_analysis": out_items}
+
     async def get_psychometric_report_json(
         self,
         user_id: Optional[int] = None,
@@ -108,12 +146,12 @@ class AnalyticsService:
                 rep_stmt = select(ExamAttemptReport).where(ExamAttemptReport.attempt_id == attempt_id)
                 rep_db = (await self.session.exec(rep_stmt)).first()
                 if rep_db and rep_db.full_report_json:
-                    json_content = format_report_to_json(rep_db.full_report_json)
+                    json_content = format_report_to_json(await self._with_question_tags(rep_db.full_report_json))
                     return Response(content=json_content, media_type="application/json")
 
                 attempt = await self.session.get(ExamAttempt, attempt_id)
                 if attempt and attempt.report_metadata_json and isinstance(attempt.report_metadata_json, dict):
-                    json_content = format_report_to_json(attempt.report_metadata_json)
+                    json_content = format_report_to_json(await self._with_question_tags(attempt.report_metadata_json))
                     return Response(content=json_content, media_type="application/json")
 
                 if attempt and attempt.status == AttemptStatus.SUBMITTED:
@@ -121,17 +159,17 @@ class AnalyticsService:
                         await asyncio.sleep(1.0)
                         rep_db = (await self.session.exec(rep_stmt)).first()
                         if rep_db and rep_db.full_report_json:
-                            json_content = format_report_to_json(rep_db.full_report_json)
+                            json_content = format_report_to_json(await self._with_question_tags(rep_db.full_report_json))
                             return Response(content=json_content, media_type="application/json")
                         await self.session.refresh(attempt)
                         if attempt.report_metadata_json and isinstance(attempt.report_metadata_json, dict):
-                            json_content = format_report_to_json(attempt.report_metadata_json)
+                            json_content = format_report_to_json(await self._with_question_tags(attempt.report_metadata_json))
                             return Response(content=json_content, media_type="application/json")
 
             report_data = await compile_comprehensive_psychometric_report(
                 self.session, user_id=user_id, exam_id=exam_id, attempt_id=attempt_id
             )
-            json_content = format_report_to_json(report_data)
+            json_content = format_report_to_json(await self._with_question_tags(report_data))
             return Response(content=json_content, media_type="application/json")
         except ValueError as val_err:
             raise HTTPException(status_code=404, detail=str(val_err))

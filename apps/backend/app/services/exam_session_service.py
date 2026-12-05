@@ -165,10 +165,19 @@ def _csv_filter(value: Optional[str]) -> List[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip() and v.strip().lower() != "all"]
 
 
+def _names_filter(value: Optional[str]) -> List[str]:
+    """Syllabus names from a subject/topic/subtopic filter: one name, or several joined by ';;'.
+
+    Not split on commas, because syllabus names can contain them ('Waves, Ocean Currents, Tides').
+    """
+    return [v.strip() for v in (value or "").split(";;") if v.strip() and v.strip().lower() != "all"]
+
+
 def dynamic_exam_name(req: StartExamRequest) -> str:
     """Names a subject-wise test by what the student picked, e.g. 'Polity – Fundamental Rights · UPSC CSE (2021, 2022)'."""
     def _one(value: Optional[str]) -> Optional[str]:
-        return value.strip() if value and value.strip() and value.strip().lower() != "all" else None
+        names = _names_filter(value)
+        return ", ".join(names) if names else None
 
     subject = _one(req.dynamic_subject)
     focus = _one(req.dynamic_subtopic) or _one(req.dynamic_topic)
@@ -1530,10 +1539,10 @@ class ExamSessionService:
         """Published questions matching the subject-wise filters, or None when the chosen exams have no papers."""
         from sqlalchemy import or_
 
-        def _one(value: Optional[str]) -> Optional[str]:
-            return value if value and value != "all" else None
-
-        subject, topic, subtopic = _one(req.dynamic_subject), _one(req.dynamic_topic), _one(req.dynamic_subtopic)
+        # Each level takes one name or several (';;'-joined); a question matches any of them
+        subject = [n.lower() for n in _names_filter(req.dynamic_subject)]
+        topic = [n.lower() for n in _names_filter(req.dynamic_topic)]
+        subtopic = [n.lower() for n in _names_filter(req.dynamic_subtopic)]
 
         q_stmt = (
             select(Question.id, Question.expected_time_seconds)
@@ -1555,10 +1564,10 @@ class ExamSessionService:
                 .join(Topic, Topic.id == Subtopic.topic_id)
                 .join(Subject, Subject.id == Topic.subject_id)
             )
-            for col_, value in ((Subject.name, subject), (Topic.name, topic), (Subtopic.name, subtopic)):
-                if value:
-                    link_stmt = link_stmt.where(func.lower(col_) == value.lower())
-                    own_stmt = own_stmt.where(func.lower(col_) == value.lower())
+            for col_, values in ((Subject.name, subject), (Topic.name, topic), (Subtopic.name, subtopic)):
+                if values:
+                    link_stmt = link_stmt.where(func.lower(col_).in_(values))
+                    own_stmt = own_stmt.where(func.lower(col_).in_(values))
             q_stmt = q_stmt.where(or_(Question.id.in_(link_stmt), Question.id.in_(own_stmt)))
 
         years = [int(y) for y in _csv_filter(req.dynamic_years) if y.isdigit()]

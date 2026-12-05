@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import select
 from pydantic import BaseModel, Field as PField
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_pro_feature
 from app.db.session import AsyncSession, get_async_session
 from app.db.models.user import User
 from app.db.models.planner import PlannerSettings
@@ -18,10 +18,15 @@ from app.services import free_plan
 from app.services import planner_service as svc
 from app.services.planner_service import PlannerError
 
-router = APIRouter(prefix="/planner", tags=["Study Planner"])
+PRO_CODE = "PRO_STUDY_PLANNER"
+# The whole study planner is a Pro feature: Premium students and students in their free trial.
+router = APIRouter(
+    prefix="/planner",
+    tags=["Study Planner"],
+    dependencies=[Depends(require_pro_feature(PRO_CODE, "The study planner is part of Pro."))],
+)
 # No login: calendar apps fetch the feed by its secret link
 public_router = APIRouter(prefix="/public/planner", tags=["Public — Study Planner calendar"])
-PRO_CODE = "PRO_STUDY_PLANNER"
 
 
 class PlanRequest(BaseModel):

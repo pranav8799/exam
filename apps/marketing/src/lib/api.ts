@@ -29,6 +29,30 @@ export interface Plan {
   metadata_json: { features?: string[]; [k: string]: unknown } | null;
 }
 
+export interface ExamCoverage {
+  exam_type: string;
+  /** exam_types.type, e.g. "upsccse"; matches examCode in the exam pages */
+  code: string;
+  papers: number;
+  years: number[];
+  first_year: number | null;
+  last_year: number | null;
+  questions: number;
+}
+
+/** GET /public/exams/{code}/pyq-analysis: one exam's PYQs by year, by subject and by topic frequency. */
+export interface PyqAnalysis {
+  exam: { name: string; code: string };
+  papers: number;
+  total_questions: number;
+  /** Newest first */
+  years: { year: number; questions: number }[];
+  /** Most questions first; by_year keys are years as strings */
+  subjects: { name: string; questions: number; by_year: Record<string, number> }[];
+  /** Topics asked in the most years first */
+  topics: { subject: string; topic: string; questions: number; years: number[]; years_count: number }[];
+}
+
 export class NotFoundError extends Error {}
 
 async function get<T>(path: string): Promise<T> {
@@ -58,4 +82,12 @@ export const api = {
   currentAffair: (id: number) =>
     cached(`ca:${id}`, FIVE_MIN, () => get<CurrentAffair>(`/public/current-affairs/${id}`)),
   plans: () => cached('plans', FIVE_MIN, () => get<{ plans: Plan[] }>('/plans').then((r) => r.plans)),
+  examCoverage: () =>
+    cached('exam-coverage', FIVE_MIN, () =>
+      get<{ exams: ExamCoverage[]; total_questions: number }>('/public/exams/coverage'),
+    ),
+  pyqAnalysis: (code: string) =>
+    cached(`pyq-analysis:${code}`, FIVE_MIN, () =>
+      get<PyqAnalysis>(`/public/exams/${encodeURIComponent(code)}/pyq-analysis`),
+    ),
 };

@@ -43,7 +43,8 @@ export function prefetchRoute(routePath: string) {
       import('../pages/WeeklyInsightsPage');
       break;
     case '/reports/monthly':
-      import('../pages/MonthlyReportPage');
+    case '/leaderboard':
+      import('../pages/LeaderboardPage');
       break;
     case '/billing':
       import('../pages/PricingPage');

@@ -6,6 +6,7 @@ import { CreateChallengeModal } from '../components/challenges/CreateChallengeMo
 import { VisibilityBadge, StatusChip, ChallengeTags, challengeTagList } from '../components/challenges/ChallengeBadges';
 import { listMyChallenges, ChallengeSummary, isChallengeExpired } from '../services/challengeService';
 import { useBreakpoint } from '../hooks/useBreakpoint';
+import { hasFullAccess } from '../utils/access';
 
 const FREE_CHALLENGE_LIMIT = 5;
 
@@ -17,12 +18,9 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'joined', label: 'Joined from a link' },
 ];
 
+// Challenges are a Pro feature (Premium or the free trial; see ProGate), with no per-user cap.
 function isPremiumUser(): boolean {
-  try {
-    return JSON.parse(localStorage.getItem('user') || '{}')?.subscription_tier === 'PREMIUM';
-  } catch {
-    return false;
-  }
+  return hasFullAccess();
 }
 
 function getCurrentUserId(): number | null {

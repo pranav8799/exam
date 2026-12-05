@@ -5,6 +5,8 @@ from app.db.session import get_async_session
 from app.db.models.user import User, UserRole
 from app.core.deps import require_roles, require_admin_section
 from app.schemas.site_settings import (
+    FreeTrialSettingsOut,
+    FreeTrialSettingsUpdate,
     SimilarQuestionsSettingsOut,
     SimilarQuestionsSettingsUpdate,
     ThemeOut,
@@ -51,5 +53,26 @@ async def update_similar_questions_settings(
         return await SiteSettingsService(session).set_similar_questions_limit(
             payload.similar_questions_limit, current_user.id
         )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+
+
+@router.get("/free-trial", response_model=FreeTrialSettingsOut)
+async def get_free_trial_settings(
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(require_admin_section("admin.users")),
+):
+    """How many days after sign-up a new student gets every Pro feature for free."""
+    return await SiteSettingsService(session).get_free_trial_settings()
+
+
+@router.put("/free-trial", response_model=FreeTrialSettingsOut)
+async def update_free_trial_settings(
+    payload: FreeTrialSettingsUpdate,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(require_admin_section("admin.users")),
+):
+    try:
+        return await SiteSettingsService(session).set_free_trial_days(payload.free_trial_days, current_user.id)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))

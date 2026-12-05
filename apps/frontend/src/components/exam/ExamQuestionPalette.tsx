@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { QuestionPaletteItem } from '../../types/exam';
-import { X } from 'lucide-react';
+import { X, Check, Flag, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { useExamText } from '../../i18n/examText';
 
 interface ExamQuestionPaletteProps {
@@ -17,6 +17,10 @@ interface ExamQuestionPaletteProps {
   isRevealed?: boolean;
   isOverlay?: boolean;
   onCloseOverlay?: () => void;
+  /** Sidebar only: show a slim rail instead of the full panel. */
+  collapsed?: boolean;
+  /** Sidebar only: when given, the panel shows a hide button and the rail expands on click. */
+  onToggleCollapsed?: () => void;
 }
 
 export function ExamQuestionPalette({
@@ -33,6 +37,8 @@ export function ExamQuestionPalette({
   isRevealed = false,
   isOverlay = false,
   onCloseOverlay,
+  collapsed = false,
+  onToggleCollapsed,
 }: ExamQuestionPaletteProps) {
   const { t } = useExamText();
   const totalCount = palette ? palette.length : questions.length || 10;
@@ -142,6 +148,33 @@ export function ExamQuestionPalette({
             aria-label={t('closePalette')}
           >
             <X size={20} />
+          </button>
+        )}
+
+        {!isOverlay && onToggleCollapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            className="touch-target"
+            aria-label={t('hidePalette')}
+            aria-expanded
+            title={t('hidePalette')}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 'var(--radius)',
+              border: '1px solid #E2E8F0',
+              background: 'var(--bg-subtle)',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 0,
+              flexShrink: 0,
+            }}
+          >
+            <PanelRightClose size={16} />
           </button>
         )}
       </div>
@@ -483,6 +516,106 @@ export function ExamQuestionPalette({
           {content}
         </div>
       </div>
+    );
+  }
+
+  // Collapsed: a slim rail that keeps the key numbers in view; the whole rail reopens the panel
+  if (collapsed && onToggleCollapsed) {
+    const stat = (value: number, color: string, bg: string, border: string, label: string, Icon: typeof Check) => (
+      <span
+        title={`${label}: ${value}`}
+        style={{
+          width: 40,
+          padding: '5px 0',
+          borderRadius: 'var(--radius)',
+          backgroundColor: bg,
+          border: `1px solid ${border}`,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 1,
+        }}
+      >
+        <span style={{ fontSize: 13, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+        <Icon size={11} color={color} strokeWidth={2.5} aria-hidden />
+      </span>
+    );
+
+    return (
+      <aside
+        className="exam-palette-sidebar"
+        style={{
+          width: 60,
+          backgroundColor: 'var(--bg-card)',
+          border: '1px solid #E2E8F0',
+          borderRadius: 'var(--radius)',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
+          boxShadow: '0 10px 30px -5px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.03)',
+          fontFamily: "'Manrope', 'Inter', system-ui, sans-serif",
+        }}
+      >
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          aria-label={t('showPalette')}
+          aria-expanded={false}
+          title={t('showPalette')}
+          style={{
+            width: '100%',
+            height: '100%',
+            border: 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 10,
+            padding: '14px 0',
+            transition: 'background-color 0.15s ease',
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--bg-subtle)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+        >
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 'var(--radius)',
+              border: '1px solid #E2E8F0',
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <PanelRightOpen size={17} />
+          </span>
+          <span style={{ width: 28, height: 1, backgroundColor: '#E2E8F0' }} />
+          <span
+            style={{
+              minWidth: 40,
+              height: 30,
+              padding: '0 4px',
+              boxSizing: 'border-box',
+              borderRadius: 'var(--radius)',
+              backgroundColor: 'var(--primary-red)',
+              color: '#FFFFFF',
+              fontSize: 12.5,
+              fontWeight: 800,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {String(currentQIndex + 1).padStart(2, '0')}
+          </span>
+          {stat(answeredCount, '#15803D', '#F0FDF4', '#DCFCE7', t('answered'), Check)}
+          {stat(markedCount, '#B45309', '#FFFBEB', '#FEF3C7', t('marked'), Flag)}
+        </button>
+      </aside>
     );
   }
 

@@ -17,9 +17,6 @@ const AnalyticsPage = lazy(() =>
 const WeeklyInsightsPage = lazy(() =>
   import('./pages/WeeklyInsightsPage').then((m) => ({ default: m.WeeklyInsightsPage })),
 );
-const MonthlyReportPage = lazy(() =>
-  import('./pages/MonthlyReportPage').then((m) => ({ default: m.MonthlyReportPage })),
-);
 const LeaderboardPage = lazy(() =>
   import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })),
 );
@@ -135,6 +132,7 @@ function GuestExamRoute() {
   return <GuestExamPage />;
 }
 import { hydrateSession } from './services/authService';
+import { ProGate } from './components/student/ProGate';
 
 export default function App() {
   useEffect(() => {
@@ -213,15 +211,16 @@ export default function App() {
             <Route path="/learn/current-affairs/:id" element={<CurrentAffairsDetailPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/notifications/:id" element={<NotificationsPage />} />
-            <Route path="/challenges" element={<ChallengesPage />} />
+            <Route path="/challenges" element={<ProGate feature="challenges"><ChallengesPage /></ProGate>} />
             {/* Creating a challenge is now a modal on /challenges; keep old links working */}
             <Route path="/challenges/new" element={<Navigate to="/challenges" replace />} />
-            <Route path="/challenges/attempt/:idOrToken" element={<ChallengeAttemptPage />} />
-            <Route path="/challenges/:id" element={<ChallengeDetailPage />} />
-            <Route path="/study-planner" element={<StudyPlannerPage />} />
+            <Route path="/challenges/attempt/:idOrToken" element={<ProGate feature="challenges"><ChallengeAttemptPage /></ProGate>} />
+            <Route path="/challenges/:id" element={<ProGate feature="challenges"><ChallengeDetailPage /></ProGate>} />
+            <Route path="/study-planner" element={<ProGate feature="planner"><StudyPlannerPage /></ProGate>} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/reports/weekly" element={<WeeklyInsightsPage />} />
-            <Route path="/reports/monthly" element={<MonthlyReportPage />} />
+            {/* Performance Rank now lives on the Leaderboard page */}
+            <Route path="/reports/monthly" element={<Navigate to="/leaderboard" replace />} />
             <Route path="/leaderboard" element={<LeaderboardPage />} />
             <Route path="/pyq" element={<PYQSelectionPage />} />
             <Route path="/mocks" element={<MockSelectionPage />} />

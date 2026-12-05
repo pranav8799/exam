@@ -8,6 +8,8 @@ const exams = defineCollection({
     description: z.string().max(170),
     name: z.string(),
     shortName: z.string(),
+    /** exam_types.type in the admin panel; links the page to live paper counts */
+    examCode: z.string().optional(),
     /** Exam type name as configured in the admin panel; used for the free practice link. */
     practiceExam: z.string(),
     icon: z.string(),

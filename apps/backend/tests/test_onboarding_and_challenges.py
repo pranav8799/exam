@@ -37,6 +37,17 @@ async def _override_session():
         yield session
 
 
+@pytest.fixture(autouse=True)
+def _students_in_free_trial(monkeypatch):
+    """Challenges are a Pro feature. These students signed up just now, so the free trial covers them."""
+    from app.services.site_settings_service import SiteSettingsService
+
+    async def trial_days(self) -> int:
+        return 7
+
+    monkeypatch.setattr(SiteSettingsService, "get_free_trial_days", trial_days)
+
+
 async def _seed(session: AsyncSession):
     etype = ExamType(type="upsc", name="UPSC Civil Services Examination")
     other_type = ExamType(type="mpsc", name="MPSC Rajyaseva")

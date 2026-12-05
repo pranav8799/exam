@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Logo } from '../components/common/Logo';
 import { Ico } from '../components/common/Icons';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Cell } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { fetchCurrentUser, syncGuestSessionsOnAuth } from '../services/authService';
 import { useRefreshUserOnFocus } from '../hooks/useRefreshUserOnFocus';
 import { listExams } from '../services/examService';
@@ -10,8 +10,8 @@ import { guardedFetch } from '../utils/apiGuard';
 import { useUser } from '@clerk/clerk-react';
 import { StudentLayout } from '../components/student/StudentLayout';
 import StudentMetricCard from '../components/student/StudentMetricCard';
+import { QuestionBankDonutCard } from '../components/student/DashboardCharts';
 import { LogStudyModal } from '../components/student/LogStudyModal';
-import { fetchWeeklySchedule } from '../services/studyPlannerService';
 import { fetchLeaderboard } from '../services/leaderboardService';
 import { StudentMetricCardSkeleton } from '../components/student/StudentMetricCardSkeleton';
 import { useMinimumLoadingTime } from '../hooks/useMinimumLoadingTime';
@@ -20,6 +20,7 @@ import { ChevronLeft, ChevronRight, Trophy, RefreshCw } from 'lucide-react';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { formatEnum } from '../utils/formatEnum';
 import { SUPERADMIN_APP_URL, isSuperAdmin } from '../utils/superAdminApp';
+import { hasFullAccess } from '../utils/access';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -76,51 +77,8 @@ export function DashboardPage() {
       .catch(() => setRevisionDue(null));
   }, []);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
-  const [studyHoursData, setStudyHoursData] = useState<Array<{ day: string; hours: number; date?: string; logged_minutes?: number }>>([
-    { day: 'Mon', hours: 0 },
-    { day: 'Tue', hours: 0 },
-    { day: 'Wed', hours: 0 },
-    { day: 'Thu', hours: 0 },
-    { day: 'Fri', hours: 0 },
-    { day: 'Sat', hours: 0 },
-    { day: 'Sun', hours: 0 },
-  ]);
-  const [weeklyStudyHoursSummary, setWeeklyStudyHoursSummary] = useState<{ totalHours: number; avgHours: number } | null>(null);
-  const [isLoadingStudyHours, setIsLoadingStudyHours] = useState(true);
   const [attemptsPage, setAttemptsPage] = useState<number>(0);
-  const [guestSessionsPage, setGuestSessionsPage] = useState<number>(0);
   const SESSIONS_PER_PAGE = 3;
-
-  const processWeeklySchedule = (schedule: any) => {
-    if (!schedule?.days || !Array.isArray(schedule.days)) return;
-    const dayMap: Record<string, string> = {
-      Monday: 'Mon',
-      Tuesday: 'Tue',
-      Wednesday: 'Wed',
-      Thursday: 'Thu',
-      Friday: 'Fri',
-      Saturday: 'Sat',
-      Sunday: 'Sun'
-    };
-    const mapped = schedule.days.map((d: any) => {
-      const shortDay = dayMap[d.day_name] || (d.day_name ? d.day_name.slice(0, 3) : 'Day');
-      const hours = Math.round(((d.logged_minutes || 0) / 60) * 10) / 10;
-      return {
-        day: shortDay,
-        hours,
-        date: d.date,
-        logged_minutes: d.logged_minutes || 0
-      };
-    });
-    setStudyHoursData(mapped);
-    const totalMinutes = schedule.days.reduce((acc: number, curr: any) => acc + (curr.logged_minutes || 0), 0);
-    const totalHours = Math.round((totalMinutes / 60) * 10) / 10;
-    setWeeklyStudyHoursSummary({
-      totalHours,
-      avgHours: Math.round((totalHours / 7) * 10) / 10
-    });
-    setIsLoadingStudyHours(false);
-  };
 
   useEffect(() => {
     document.title = 'Dashboard - Exam Planner';
@@ -144,7 +102,6 @@ export function DashboardPage() {
         activityResult,
         badgesResult,
         examsResult,
-        scheduleResult,
       ] = await Promise.allSettled([
         fetchCurrentUser(token || undefined),
         guardedFetch('/api/v1/attempts/student-dashboard-stats', { headers: authHeaders }).then(r => r.ok ? r.json() : null),
@@ -152,7 +109,6 @@ export function DashboardPage() {
         guardedFetch('/api/v1/analytics/activity/today', { headers: authHeaders }).then(r => r.ok ? r.json() : null),
         token ? guardedFetch('/api/v1/study-plan/badges', { headers: authHeaders }).then(r => r.ok ? r.json() : null) : Promise.resolve(null),
         listExams(),
-        fetchWeeklySchedule(),
       ]);
 
       // Apply results — each is independent so a failure in one doesn't block others
@@ -175,9 +131,6 @@ export function DashboardPage() {
         const published = examsResult.value.find((e: any) => e.is_active || (e.status && String(e.status).includes('PUBLISHED')));
         setActiveExam(published || examsResult.value[0]);
       }
-      if (scheduleResult.status === 'fulfilled' && scheduleResult.value?.days) {
-        processWeeklySchedule(scheduleResult.value);
-      }
 
       // Done loading
       setIsLoadingStats(false);
@@ -195,7 +148,8 @@ export function DashboardPage() {
 
   useRefreshUserOnFocus(fresh => setUser((prev: any) => ({ ...prev, ...fresh })));
 
-  const isFreeTier = user.subscription_tier !== 'PREMIUM';
+  // Free trial students see everything Pro students see
+  const isFreeTier = !hasFullAccess(user);
 
   const smartInsight = buildSmartInsight(subjectData);
   // Chart only the subjects the student has answered; with no activity yet, show the full (empty) list
@@ -370,7 +324,7 @@ export function DashboardPage() {
                 </span>
               }
               icon={<Ico.Star filled />}
-              onClick={() => navigate('/reports/monthly')}
+              onClick={() => navigate('/leaderboard')}
               accentColor="var(--primary-red)"
             />
           </>
@@ -445,70 +399,8 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Time Management */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            padding: '22px 24px',
-            borderRadius: 'var(--radius)',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02)',
-            fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-          }}
-        >
-          <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <h3 style={{ fontSize: 16.5, fontWeight: 700, color: 'var(--deep-navy)', margin: '0 0 4px 0' }}>Time Management</h3>
-              <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-                Study hours logged this week
-                {weeklyStudyHoursSummary !== null ? ` • ${weeklyStudyHoursSummary.totalHours} hrs total` : ''}
-              </p>
-            </div>
-            <button
-              onClick={() => setShowLogModal(true)}
-              className="touch-target"
-              style={{
-                background: '#FEF2F2',
-                border: '1px solid #FECACA',
-                borderRadius: 4,
-                padding: '5px 12px',
-                fontSize: 12,
-                fontWeight: 700,
-                color: 'var(--primary-red)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                transition: 'all 0.15s ease'
-              }}
-              title="Log a study session"
-            >
-              + Log Time
-            </button>
-          </div>
-          <div style={{ height: 250, width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={studyHoursData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorHours" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--primary-red)" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="var(--primary-red)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-color)" opacity={0.6} />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--text-muted)' }} dy={10} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: 'var(--text-muted)' }} unit="h" />
-                <Tooltip
-                  cursor={{ stroke: 'var(--border-color)', strokeWidth: 1, strokeDasharray: '4 4' }}
-                  formatter={(value: any) => [`${value} hrs`, 'Study Time']}
-                  labelFormatter={(label: any) => `${label}`}
-                  contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: 4, boxShadow: '0 4px 12px rgba(15,23,42,0.08)', color: 'var(--deep-navy)' }}
-                />
-                <Area type="monotone" dataKey="hours" stroke="var(--primary-red)" strokeWidth={2.5} fillOpacity={1} fill="url(#colorHours)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        {/* Question bank by subject */}
+        <QuestionBankDonutCard />
       </section>
 
 
@@ -663,84 +555,14 @@ export function DashboardPage() {
       </section>
 
 
-      {/* 4. Today's Study Feed */}
-      <section style={{ marginBottom: 40 }}>
-        <div style={{ backgroundColor: 'var(--bg-card)', padding: 24, borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-color-base)' }}>
-          <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 4px 0' }}>Today's Study Log</h3>
-              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>
-                {todayActivities.length === 0 ? 'No activities logged today.' : `${todayActivities.length} activities logged`}
-              </p>
-            </div>
-            <div style={{ padding: '8px 16px', backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)' }}>
-              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Total: {Math.floor(todayActivities.reduce((acc, curr) => acc + curr.duration_minutes, 0) / 60)}h{' '}
-                {todayActivities.reduce((acc, curr) => acc + curr.duration_minutes, 0) % 60}m
-              </span>
-            </div>
-          </div>
-          <div style={{ overflowY: 'auto', maxHeight: 300, display: 'flex', flexDirection: 'column', gap: 12, paddingRight: 4 }}>
-            {todayActivities.length === 0 ? (
-              <div style={{ padding: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                <Ico.Book size={40} />
-                <p style={{ fontSize: 15, marginTop: 16 }}>Ready to start studying? Log your first activity today!</p>
-              </div>
-            ) : (
-              todayActivities.map((activity, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: 16, backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)' }}>
-                  <div style={{
-                    width: 44, height: 44, borderRadius: 'var(--radius)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: activity.activity_type === 'MOCK_TEST' ? 'rgba(234, 179, 8, 0.1)' :
-                      activity.activity_type === 'PYQ' ? 'rgba(168, 85, 247, 0.1)' :
-                        activity.activity_type === 'REVISION' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(var(--primary-red-rgb), 0.1)',
-                    color: activity.activity_type === 'MOCK_TEST' ? '#EAB308' :
-                      activity.activity_type === 'PYQ' ? '#A855F7' :
-                        activity.activity_type === 'REVISION' ? '#22C55E' : 'var(--primary-red)'
-                  }}>
-                    {activity.activity_type === 'MOCK_TEST' || activity.activity_type === 'PYQ' ? <Ico.Trophy size={20} /> :
-                      activity.activity_type === 'REVISION' ? <Ico.Refresh /> : <Ico.Book size={20} />}
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 2 }}>
-                      {activity.subject || activity.activity_type.replace('_', ' ')}
-                    </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                      {activity.topic || 'General Practice'} • {activity.activity_source}
-                    </div>
-                    {(activity.activity_type === 'MOCK_TEST' || activity.activity_type === 'PYQ') && activity.questions_attempted > 0 && (
-                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Accuracy: {Math.round((activity.questions_correct / activity.questions_attempted) * 100)}%</div>
-                    )}
-                    {activity.activity_type === 'REVISION' && activity.confidence_rating && (
-                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Confidence: {activity.confidence_rating}/10</div>
-                    )}
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 2 }}>
-                      {Math.floor(activity.duration_minutes / 60) > 0 && `${Math.floor(activity.duration_minutes / 60)}h `}{activity.duration_minutes % 60}m
-                    </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                      {new Date(activity.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Exam Attempts History & Synced Guest Sessions Feed - Symmetrical Cards */}
+      {/* 5. Recent exam attempts */}
       <section style={{ marginBottom: 40 }}>
         {(() => {
           const registeredAttempts = dashboardStats?.recentAttempts?.filter((a: any) => !a.isGuestSynced) || [];
-          const syncedGuestAttempts = dashboardStats?.recentAttempts?.filter((a: any) => a.isGuestSynced) || [];
           
           const attemptsTotalPages = Math.max(1, Math.ceil(registeredAttempts.length / SESSIONS_PER_PAGE));
           const visibleRegisteredAttempts = registeredAttempts.slice(attemptsPage * SESSIONS_PER_PAGE, (attemptsPage + 1) * SESSIONS_PER_PAGE);
 
-          const guestTotalPages = Math.max(1, Math.ceil(syncedGuestAttempts.length / SESSIONS_PER_PAGE));
-          const visibleSyncedGuestAttempts = syncedGuestAttempts.slice(guestSessionsPage * SESSIONS_PER_PAGE, (guestSessionsPage + 1) * SESSIONS_PER_PAGE);
 
           return (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 24 }}>
@@ -878,144 +700,6 @@ export function DashboardPage() {
                   </div>
                 </div>
               </div>
-
-              {/* Card 2: Synced Guest Sessions */}
-              <div style={{
-                backgroundColor: 'var(--bg-card)',
-                padding: 24,
-                borderRadius: 'var(--radius)',
-                border: '1px solid var(--border-default)',
-                boxShadow: 'var(--shadow-color-base)',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                height: 420,
-                boxSizing: 'border-box'
-              }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                    <div>
-                      <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 2px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <RefreshCw size={18} color="#3A8B53" /> Synced Guest Sessions
-                      </h3>
-                      <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>Auto-synced guest tests</p>
-                    </div>
-                    <span style={{ fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 'var(--radius)', backgroundColor: '#ECFDF5', color: '#3A8B53', border: '1px solid #A7F3D0' }}>
-                      {syncedGuestAttempts.length} Synced
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {visibleSyncedGuestAttempts.length === 0 ? (
-                      <div style={{ padding: '36px 16px', textAlign: 'center', backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius)', color: 'var(--text-muted)' }}>
-                        <RefreshCw size={28} />
-                        <p style={{ fontSize: 13, marginTop: 8, margin: 0 }}>No guest sessions synced yet.</p>
-                      </div>
-                    ) : (
-                      visibleSyncedGuestAttempts.map((attempt: any) => (
-                        <div
-                          key={attempt.id}
-                          onClick={() => navigate(`/analytics?attemptId=${attempt.id}`)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '10px 14px',
-                            backgroundColor: 'var(--bg-subtle)',
-                            borderRadius: 'var(--radius)',
-                            border: '1px solid var(--border-default)',
-                            gap: 12,
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease'
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.borderColor = '#A7F3D0';
-                            e.currentTarget.style.backgroundColor = '#F0FDF4';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.borderColor = 'var(--border-default)';
-                            e.currentTarget.style.backgroundColor = 'var(--bg-subtle)';
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{
-                              width: 36, height: 36, borderRadius: 'var(--radius)',
-                              backgroundColor: 'var(--bg-subtle)', border: '1px solid #BFDBFE', color: 'var(--primary-red)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              fontWeight: 800, fontSize: 14
-                            }}>
-                              G
-                            </div>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                                  {attempt.topicName}
-                                </span>
-                                <span style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 'var(--radius)', backgroundColor: 'var(--bg-subtle)', color: 'var(--primary-red)', border: '1px solid #BFDBFE' }}>
-                                  SYNCED
-                                </span>
-                              </div>
-                              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                                {attempt.targetExam} • {new Date(attempt.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
-                              Score: {attempt.score} / {attempt.totalMarksPossible}
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <div style={{ fontSize: 11, color: attempt.accuracy >= 70 ? '#3A8B53' : '#F2B623', fontWeight: 700 }}>
-                                {attempt.accuracy}% Acc
-                              </div>
-                              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)', textDecoration: 'underline' }}>
-                                View Report →
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Pagination Footer */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 12, borderTop: '1px solid var(--border-default)' }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                    Page {guestSessionsPage + 1} of {guestTotalPages}
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      onClick={() => setGuestSessionsPage(p => Math.max(0, p - 1))}
-                      disabled={guestSessionsPage === 0}
-                      style={{
-                        padding: '5px 9px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)',
-                        backgroundColor: guestSessionsPage === 0 ? 'var(--bg-subtle)' : 'var(--bg-card)',
-                        color: guestSessionsPage === 0 ? 'var(--text-disabled)' : 'var(--text-primary)',
-                        cursor: guestSessionsPage === 0 ? 'not-allowed' : 'pointer',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }}
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <button
-                      onClick={() => setGuestSessionsPage(p => Math.min(guestTotalPages - 1, p + 1))}
-                      disabled={guestSessionsPage >= guestTotalPages - 1}
-                      style={{
-                        padding: '5px 9px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)',
-                        backgroundColor: guestSessionsPage >= guestTotalPages - 1 ? 'var(--bg-subtle)' : 'var(--bg-card)',
-                        color: guestSessionsPage >= guestTotalPages - 1 ? 'var(--text-disabled)' : 'var(--text-primary)',
-                        cursor: guestSessionsPage >= guestTotalPages - 1 ? 'not-allowed' : 'pointer',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }}
-                    >
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
             </div>
           );
         })()}
@@ -1097,16 +781,14 @@ export function DashboardPage() {
           // Reload activity + stats in parallel after logging study
           const token = localStorage.getItem('access_token');
           const authHeaders: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
-          const [actRes, statsRes, subjRes, schRes] = await Promise.allSettled([
+          const [actRes, statsRes, subjRes] = await Promise.allSettled([
             guardedFetch('/api/v1/analytics/activity/today', { headers: authHeaders }).then(r => r.ok ? r.json() : null),
             guardedFetch('/api/v1/attempts/student-dashboard-stats', { headers: authHeaders }).then(r => r.ok ? r.json() : null),
             guardedFetch('/api/v1/analytics/subject-performance', { headers: authHeaders }).then(r => r.ok ? r.json() : null),
-            fetchWeeklySchedule(),
           ]);
           if (actRes.status === 'fulfilled' && Array.isArray(actRes.value)) setTodayActivities(actRes.value);
           if (statsRes.status === 'fulfilled' && statsRes.value?.totalExams !== undefined) setDashboardStats(statsRes.value);
           if (subjRes.status === 'fulfilled' && Array.isArray(subjRes.value)) setSubjectData(subjRes.value);
-          if (schRes.status === 'fulfilled' && schRes.value?.days) processWeeklySchedule(schRes.value);
         }}
       />
     </StudentLayout>

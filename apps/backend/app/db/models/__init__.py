@@ -270,3 +270,7 @@ __all__.extend(["QuestionEmbedding", "Bm25TermStats", "Bm25FieldStats"])
 from app.db.models.search_index import QuestionSimilarityList, SimilaritySubjectState, SearchIndexRun
 
 __all__.extend(["QuestionSimilarityList", "SimilaritySubjectState", "SearchIndexRun"])
+
+from app.db.models.payment_order import PaymentOrder, PaymentOrderStatus
+
+__all__.extend(["PaymentOrder", "PaymentOrderStatus"])

@@ -10,6 +10,7 @@ import {
   X,
   Lightbulb,
   Loader2,
+  Lock,
 } from 'lucide-react';
 import { ExamHeader } from '../components/exam/ExamHeader';
 import { ExamQuestionCard } from '../components/exam/ExamQuestionCard';
@@ -51,7 +52,12 @@ export function StudentPracticeExamPage() {
   const gCount = parseInt(searchParams.get('count') || '10', 10);
 
   // Interactive Filter Bar Popover State
-  const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
+  const [activeDropdown, setActiveDropdownState] = useState<string | null>(null);
+  // Once the test has questions, the filters it started with are fixed: dropdowns no longer open
+  const setActiveDropdown = (next: string | null) => {
+    if (next !== null && filtersLocked) return;
+    setActiveDropdownState(next);
+  };
 
   // Close active dropdown on click outside
   useEffect(() => {
@@ -347,6 +353,11 @@ export function StudentPracticeExamPage() {
 
   // Question & Response Data
   const [allQuestions, setAllQuestions] = useState<QuestionOut[]>([]);
+  // Filters stay editable only while nothing has loaded (e.g. no questions matched), so nobody gets stuck
+  const filtersLocked = allQuestions.length > 0;
+  useEffect(() => {
+    if (filtersLocked) setActiveDropdownState(null);
+  }, [filtersLocked]);
   const [activeQuestion, setActiveQuestion] = useState<QuestionOut | null>(null);
   const [userResponses, setUserResponses] = useState<
     Record<string | number, { optionId: number | string; optionLabel: string }>
@@ -1720,6 +1731,7 @@ export function StudentPracticeExamPage() {
           }}
         >
           <div
+            data-filters-locked={filtersLocked || undefined}
             style={{
               backgroundColor: 'var(--bg-card)',
               border: '1px solid #E2E8F0',
@@ -1763,11 +1775,13 @@ export function StudentPracticeExamPage() {
                 >
                   {isFilterRefreshing ? (
                     <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
+                  ) : filtersLocked ? (
+                    <Lock size={15} />
                   ) : (
                     <SlidersHorizontal size={16} />
                   )}
                 </div>
-                {isFilterRefreshing && (
+                {isFilterRefreshing ? (
                   <span
                     style={{
                       fontSize: 11,
@@ -1777,6 +1791,18 @@ export function StudentPracticeExamPage() {
                     }}
                   >
                     Updating questions...
+                  </span>
+                ) : filtersLocked && (
+                  <span
+                    title="These options were chosen before the test started and can't be changed now"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: 'var(--text-muted)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Locked for this test
                   </span>
                 )}
               </div>
@@ -1801,6 +1827,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'exam' ? null : 'exam');
                       setFilterSearchQuery('');
@@ -1903,6 +1930,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'year' ? null : 'year');
                       setFilterSearchQuery('');
@@ -2130,6 +2158,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'subject' ? null : 'subject');
                       setFilterSearchQuery('');
@@ -2279,6 +2308,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'topic' ? null : 'topic');
                       setFilterSearchQuery('');
@@ -2428,6 +2458,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'subtopic' ? null : 'subtopic');
                       setFilterSearchQuery('');
@@ -2577,6 +2608,7 @@ export function StudentPracticeExamPage() {
                   </label>
                   <button
                     type="button"
+                    aria-disabled={filtersLocked || undefined}
                     onClick={() => {
                       setActiveDropdown(activeDropdown === 'difficulty' ? null : 'difficulty');
                       setFilterSearchQuery('');
@@ -2739,7 +2771,12 @@ export function StudentPracticeExamPage() {
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {filtersLocked && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', marginBottom: 12, borderRadius: 'var(--radius)', background: 'var(--bg-subtle)', border: '1px solid #E2E8F0', fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                <Lock size={13} /> These were set before the test started and can't be changed now.
+              </div>
+            )}
+            <div data-filters-locked={filtersLocked || undefined} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {/* Filter 1: Exam Target */}
               <div style={{ position: 'relative', flex: 1, minWidth: 140 }} data-dropdown-container>
                 <label
@@ -2757,7 +2794,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'exam' ? null : 'exam');
                     setFilterSearchQuery('');
                   }}
@@ -2859,7 +2897,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'year' ? null : 'year');
                     setFilterSearchQuery('');
                   }}
@@ -3086,7 +3125,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'subject' ? null : 'subject');
                     setFilterSearchQuery('');
                   }}
@@ -3235,7 +3275,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'topic' ? null : 'topic');
                     setFilterSearchQuery('');
                   }}
@@ -3384,7 +3425,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'subtopic' ? null : 'subtopic');
                     setFilterSearchQuery('');
                   }}
@@ -3533,7 +3575,8 @@ export function StudentPracticeExamPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
+                  aria-disabled={filtersLocked || undefined}
+                    onClick={() => {
                     setActiveDropdown(activeDropdown === 'difficulty' ? null : 'difficulty');
                     setFilterSearchQuery('');
                   }}
@@ -3727,6 +3770,7 @@ export function StudentPracticeExamPage() {
           isBookmarked={!!bookmarkedQs[currentQIndex]}
           language={language}
           mode="PRACTICE"
+          stickyActions
           revealResult={currentRevealedResult}
           solutionData={
             activeQuestion

@@ -1,4 +1,7 @@
-"""Free plan limits: 20 answered questions per day and no post-test summary or analysis.
+"""Free plan limits: 20 answered questions per day, no post-test summary or analysis, and no study planner,
+challenges or mistake notebook.
+
+New students get a free trial first: every Pro feature for the number of days admins set (site_settings).
 
 A "day" is the calendar day in India (IST), resetting at midnight. Answers count from tests
 (ExamQuestionResponse.answered_at, set the first time a question is answered) and from the practice
@@ -28,13 +31,47 @@ def ist_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
+def _aware(dt: datetime | str | None) -> datetime | None:
+    """UTC-aware datetime; the auth cache may hand back created_at as an ISO string."""
+    if isinstance(dt, str):
+        try:
+            dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(dt, datetime):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+async def trial_info(session: AsyncSession, user: User) -> Dict[str, Any]:
+    """The free trial: every Pro feature for `free_trial_days` (admin setting) after the student signs up.
+
+    {"days": n, "active": bool, "ends_at": iso or None, "days_remaining": int or None}
+    Only students have a trial; 0 days means no trial.
+    """
+    from app.services.site_settings_service import SiteSettingsService
+
+    days = await SiteSettingsService(session).get_free_trial_days()
+    created = _aware(getattr(user, "created_at", None))
+    if user.role != UserRole.STUDENT or days <= 0 or created is None:
+        return {"days": days, "active": False, "ends_at": None, "days_remaining": None}
+    ends_at = created + timedelta(days=days)
+    now = datetime.now(timezone.utc)
+    active = now < ends_at
+    # Whole days left, counting today: ends in 3h -> 1, in 6.5 days -> 7
+    remaining = max(0, -(-(ends_at - now) // timedelta(days=1))) if active else 0
+    return {"days": days, "active": active, "ends_at": ends_at.isoformat(), "days_remaining": remaining}
+
+
 async def is_limited(session: AsyncSession, user: User) -> bool:
-    """True for students on the free plan; Premium students and staff have no limits."""
+    """True for students on the free plan; Premium students, students in their free trial and staff have no limits."""
     if user.role != UserRole.STUDENT:
         return False
     from app.services.user_service import get_subscription_tier
 
-    return await get_subscription_tier(session, user.id) != SubscriptionTier.PREMIUM.value
+    if await get_subscription_tier(session, user.id) == SubscriptionTier.PREMIUM.value:
+        return False
+    return not (await trial_info(session, user))["active"]
 
 
 async def answered_today(session: AsyncSession, user_id: int) -> int:

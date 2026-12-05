@@ -183,7 +183,13 @@ export function cleanOptionAnalysisText(text: string, isCorrect: boolean, curren
 }
 
 // A block that markdown must keep separate: heading, list item, table, quote, code fence or rule.
-const STRUCTURAL_BLOCK = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|\||>|```|---|\*\*\*)/;
+/**
+ * The reverse logic (option-by-option analysis, "why the other options are wrong") under the detailed
+ * explanation is hidden from students for now. Set to true to show it again.
+ */
+const SHOW_REVERSE_LOGIC = false;
+
+const STRUCTURAL_BLOCK =/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|\||>|```|---|\*\*\*)/;
 
 /**
  * Re-joins sentences that the source text (often PDF extraction) split with blank lines, e.g.
@@ -638,7 +644,7 @@ export function QuestionSolutionMarkdownCard({
               </div>
             )}
 
-            {distractorsList.length > 0 ? (
+            {!SHOW_REVERSE_LOGIC ? null : distractorsList.length > 0 ? (
               <div
                 style={{
                   borderTop: '1px solid #E2E8F0',

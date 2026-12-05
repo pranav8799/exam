@@ -7,7 +7,6 @@ import {
   Brain,
   BarChart2,
   Trophy,
-  Medal,
   Crown,
   X,
   Bookmark,
@@ -15,9 +14,11 @@ import {
   Bell,
   Swords,
   NotebookPen,
+  Lock,
 } from 'lucide-react';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { prefetchRoute } from '../../utils/routePrefetch';
+import { hasFullAccess, trialDaysLeft } from '../../utils/access';
 
 interface StudentSidebarProps {
   user?: any;
@@ -66,8 +67,8 @@ export function StudentSidebar({
     { icon: LayoutDashboard, label: 'Dashboard', to: '/dashboard' },
     { icon: BookOpen, label: 'PYQs Simulation', to: '/pyq' },
     { icon: Brain, label: 'Analyse & Practice PYQs', to: '/mocks' },
-    { icon: Calendar, label: 'Study Planner', to: '/study-planner' },
-    { icon: Swords, label: 'Challenges', to: '/challenges' },
+    { icon: Calendar, label: 'Study Planner', to: '/study-planner', pro: true },
+    { icon: Swords, label: 'Challenges', to: '/challenges', pro: true },
     { icon: BarChart2, label: 'Analytics', to: '/analytics' },
     { icon: Globe, label: 'Current Affairs', to: '/learn/current-affairs' },
     { icon: Bell, label: 'Announcements', to: '/notifications' },
@@ -76,14 +77,16 @@ export function StudentSidebar({
   ];
 
   const reportItems = [
-    { icon: BarChart2, label: 'Weekly Insights', to: '/reports/weekly' },
-    { icon: Medal, label: 'Leaderboard', to: '/leaderboard' },
-    { icon: Trophy, label: 'Performance Rank', to: '/reports/monthly' },
+    { icon: BarChart2, label: 'Stories & Feedback', to: '/reports/weekly' },
+    { icon: Trophy, label: 'Leaderboard & Rank', to: '/leaderboard' },
   ];
 
   const isCollapsedDesktop = collapsed && !isMobile;
+  // Pro features (planner, challenges) show a lock once the free trial is over and there is no Pro plan
+  const fullAccess = hasFullAccess(user);
+  const trialLeft = trialDaysLeft(user);
 
-  const renderNavItem = (item: { icon: any; label: string; to: string }) => {
+  const renderNavItem = (item: { icon: any; label: string; to: string; pro?: boolean }) => {
     const isActive = currentPath === item.to;
     const Icon = item.icon;
 
@@ -132,6 +135,14 @@ export function StudentSidebar({
           style={{ flexShrink: 0 }}
         />
         {!isCollapsedDesktop && <span>{item.label}</span>}
+        {item.pro && !fullAccess && (
+          <Lock
+            size={13}
+            aria-label="Pro feature"
+            color="#F2B623"
+            style={isCollapsedDesktop ? { position: 'absolute', top: 6, right: 8 } : { marginLeft: 'auto', flexShrink: 0 }}
+          />
+        )}
       </Link>
     );
   };
@@ -267,7 +278,7 @@ export function StudentSidebar({
                   marginBottom: 6,
                 }}
               >
-                <Crown size={16} /> Upgrade to PRO
+                <Crown size={16} /> {trialLeft != null ? `Free trial: ${trialLeft} ${trialLeft === 1 ? 'day' : 'days'} left` : 'Upgrade to PRO'}
               </div>
               <p
                 style={{
@@ -277,7 +288,9 @@ export function StudentSidebar({
                   lineHeight: 1.4,
                 }}
               >
-                Unlock AI insights, detailed analytics and unlimited test attempts.
+                {trialLeft != null
+                  ? 'You have every Pro feature during your trial. Upgrade to keep them afterwards.'
+                  : 'Unlock the study planner, challenges, detailed analytics and unlimited practice.'}
               </p>
               <Link
                 to="/billing"

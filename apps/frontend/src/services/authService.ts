@@ -362,6 +362,8 @@ export async function fetchCurrentUser(customToken?: string): Promise<any> {
 
   const data = await res.json();
   localStorage.setItem('user', JSON.stringify(data));
+  // Pro gates and the sidebar re-read access (Premium / free trial) from the fresh profile
+  window.dispatchEvent(new Event('user_profile_updated'));
   return data;
 }
 

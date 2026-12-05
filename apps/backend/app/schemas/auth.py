@@ -53,6 +53,11 @@ class UserOut(BaseModel):
     phone: Optional[str] = None
     subscription_ends_at: Optional[datetime] = None
     subscription_days_remaining: Optional[int] = None
+    # True when every Pro feature is open: Premium, or the free trial after sign-up (students only)
+    has_full_access: Optional[bool] = None
+    trial_active: Optional[bool] = None
+    trial_ends_at: Optional[datetime] = None
+    trial_days_remaining: Optional[int] = None
     # Admin panel sections this admin may use; None means unrestricted.
     admin_permissions: Optional[list[str]] = None
     # Exam-preparation details the student saved on their profile.

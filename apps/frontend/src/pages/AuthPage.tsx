@@ -16,7 +16,12 @@ export function AuthPage({ initialMode }: { initialMode: AuthMode }) {
   // Only accept an in-app relative path (starts with a single "/") as a post-login redirect target,
   // so a crafted `redirect=` query value can never send navigate() anywhere outside this SPA.
   const raw = new URLSearchParams(location.search).get('redirect');
-  const redirectUrl = raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : undefined;
+  // Else go back to the page a protected route sent the visitor here from (e.g. /billing?plan=PRO_YEARLY)
+  const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+  const fromPath = from?.pathname && from.pathname.startsWith('/') && !from.pathname.startsWith('//')
+    ? `${from.pathname}${from.search || ''}`
+    : undefined;
+  const redirectUrl = raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : fromPath;
 
   return (
     <div className="landing-page" style={{ minHeight: '100vh', background: 'var(--bg-body)' }}>
