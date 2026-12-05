@@ -8,7 +8,9 @@ COPY . .
 RUN npm run build
 
 FROM nginx:alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# nginx.conf is a template: at start the image fills in PORT and API_UPSTREAM (set both on Railway).
+ENV PORT=80 API_UPSTREAM=http://api:8000
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

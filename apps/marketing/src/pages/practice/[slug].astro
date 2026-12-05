@@ -3,20 +3,20 @@
  * Free PYQ practice for one exam, opened by "Practise free" on the exam cards.
  * Three ways in: a past year's paper, one subject across all years, and a frequency analysis
  * (which subjects and topics come up year after year). Every link starts a free guest test.
- * Data: GET /public/exams/{examCode}/pyq-analysis, read when the page is built.
+ * Data: GET /public/exams/{examCode}/pyq-analysis, read on each request (cached by the API client), so the
+ * page shows current numbers and does not need the API while the site is being built.
  */
-import { getCollection } from 'astro:content';
+import { getEntry } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { breadcrumbLd } from '../../lib/jsonld';
 import { api, type PyqAnalysis } from '../../lib/api';
 
-export async function getStaticPaths() {
-  const exams = await getCollection('exams');
-  return exams.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
-}
+export const prerender = false;
 
-const { entry } = Astro.props;
+const entry = Astro.params.slug ? await getEntry('exams', Astro.params.slug) : undefined;
+if (!entry) return new Response(null, { status: 404 });
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 const d = entry.data;
 const path = `/practice/${entry.id}`;
 const crumbs = [

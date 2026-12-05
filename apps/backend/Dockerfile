@@ -12,4 +12,6 @@ RUN uv pip install --system --no-cache -r pyproject.toml
 # Copy application source (code changes no longer bust the dependency layer)
 COPY . .
 
-CMD ["uvicorn", "app.fastapi_server:app", "--host", "0.0.0.0", "--port", "8000"]
+# PORT is set by Railway; "::" also accepts IPv4 and lets private (IPv6) networking reach the API.
+ENV PORT=8000
+CMD ["sh", "-c", "exec uvicorn app.fastapi_server:app --host :: --port ${PORT}"]
