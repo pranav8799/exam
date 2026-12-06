@@ -16,7 +16,8 @@ fi
 up="${MARKETING_UPSTREAM%/}"
 cat > "$out" <<EOF
 location @marketing {
-    proxy_pass $up;
+    set \$marketing_upstream $up;
+    proxy_pass \$marketing_upstream;
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
