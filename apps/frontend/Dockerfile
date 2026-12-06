@@ -25,8 +25,7 @@ FROM nginx:alpine
 ENV PORT=80 API_UPSTREAM=http://api:8000 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY docker-entrypoint.d/25-marketing-routes.sh /docker-entrypoint.d/25-marketing-routes.sh
-RUN sed -i 's/
-$//' /docker-entrypoint.d/25-marketing-routes.sh && chmod +x /docker-entrypoint.d/25-marketing-routes.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/25-marketing-routes.sh && chmod +x /docker-entrypoint.d/25-marketing-routes.sh
 COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
