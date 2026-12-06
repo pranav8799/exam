@@ -14,7 +14,10 @@ ARG VITE_SENTRY_ENVIRONMENT=production
 ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
 ENV VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT
 
-ENV VITE_CLERK_PUBLISHABLE_KEY=pk_test_YW1hemVkLXN0YXJsaW5nLTQ2LmNsZXJrLmFjY291bnRzLmRldiQ
+# Clerk (Google sign-in). Must be the same Clerk instance as the API's CLERK_SECRET_KEY, or every sign-in is
+# rejected. Publishable keys are public. Override with a build arg (Railway passes the service variable).
+ARG VITE_CLERK_PUBLISHABLE_KEY=pk_test_YW1hemVkLXN0YXJsaW5nLTQ2LmNsZXJrLmFjY291bnRzLmRldiQ
+ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 
 COPY . .
 RUN npm run build
