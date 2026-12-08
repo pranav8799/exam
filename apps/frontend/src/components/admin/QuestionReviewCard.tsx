@@ -70,7 +70,6 @@ export interface QuestionReviewSavePayload {
   subtopic_name: string | null;
   hierarchy_links: QuestionReviewHierarchyLink[];
   detailed_solution: string;
-  reverse_logic: string;
   common_traps: string[];
   key_takeaways: string[];
   options: {
@@ -88,6 +87,8 @@ interface EditableOption {
   option_label: string;
   option_text: string;
   is_correct: boolean;
+  // Not edited here (the solution covers every option); sent back unchanged so saving keeps it
+  distractor_analysis?: string;
 }
 
 interface QuestionReviewCardProps {
@@ -145,47 +146,6 @@ function toNumericId(id: string | number | undefined): number | undefined {
   if (id === undefined || id === '') return undefined;
   const n = Number(id);
   return Number.isNaN(n) ? undefined : n;
-}
-
-function parseDistractor(opt: QuestionReviewOption): { why: string; actual: string } {
-  const directWhy = (opt.why_tempting || '').trim();
-  const directTrue = (opt.whats_actually_true || '').trim();
-  if (directWhy || directTrue) return { why: directWhy, actual: directTrue };
-
-  const raw = (opt.distractor_analysis || '').trim();
-  if (!raw) return { why: '', actual: '' };
-
-  const matchWhy = raw.match(
-    /(?:Why\s+it\s+seems\s+tempting|Why\s+tempting)\s*[-–—:]\s*(.*?)(?=(?:What(?:'s|\s+is)\s+actually\s+true|What\s+is\s+true|Actually\s+true)\s*[-–—:]|$)/is
-  );
-  const matchTrue = raw.match(
-    /(?:What(?:'s|\s+is)\s+actually\s+true|What\s+is\s+true|Actually\s+true)\s*[-–—:]\s*(.*)$/is
-  );
-
-  if (matchWhy || matchTrue) {
-    return { why: matchWhy ? matchWhy[1].trim() : '', actual: matchTrue ? matchTrue[1].trim() : '' };
-  }
-  // Legacy free-text that doesn't match either pattern — keep it visible rather than dropping it.
-  return { why: raw, actual: '' };
-}
-
-// Formats each option's previously-separate explanation fields into one starting
-// draft for the combined Reverse Logic Box, so admins edit/clean up existing
-// analysis instead of retyping it from scratch.
-function buildReverseLogicDraft(rawOpts: QuestionReviewOption[]): string {
-  const blocks = rawOpts.map((opt) => {
-    const label = opt.option_label || '?';
-    if (opt.is_correct) {
-      const correctText = (opt.distractor_analysis || '').trim();
-      return `Option ${label} (Correct) — ${correctText || 'Explain why this option is correct...'}`;
-    }
-    const { why, actual } = parseDistractor(opt);
-    if (why && actual) return `Option ${label} — Why it seems tempting: ${why} What's actually true: ${actual}`;
-    if (why) return `Option ${label} — Why it seems tempting: ${why}`;
-    if (actual) return `Option ${label} — What's actually true: ${actual}`;
-    return `Option ${label} — Explain why this option is incorrect...`;
-  });
-  return blocks.join('\n\n');
 }
 
 function TextChipList({
@@ -285,7 +245,6 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
   const [negativeMarks, setNegativeMarks] = useState(0.66);
   const [expectedTime, setExpectedTime] = useState(60);
   const [detailedSolution, setDetailedSolution] = useState('');
-  const [reverseLogic, setReverseLogic] = useState('');
   const [commonTraps, setCommonTraps] = useState<string[]>([]);
   const [keyTakeaways, setKeyTakeaways] = useState<string[]>([]);
   const [hierarchyLinks, setHierarchyLinks] = useState<QuestionReviewHierarchyLink[]>([]);
@@ -350,11 +309,9 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
         option_label: opt.option_label,
         option_text: opt.option_text || '',
         is_correct: Boolean(opt.is_correct),
+        distractor_analysis: opt.distractor_analysis || '',
       }))
     );
-
-    const existingReverseLogic = (question.explanation?.reverse_logic || '').trim();
-    setReverseLogic(existingReverseLogic || buildReverseLogicDraft(rawOpts));
   }, [isEditing, question]);
 
   if (!isEditing) {
@@ -487,7 +444,6 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
       subtopic_name: finalSubtopic,
       hierarchy_links: syncedHierarchy,
       detailed_solution: detailedSolution,
-      reverse_logic: reverseLogic,
       common_traps: commonTraps,
       key_takeaways: keyTakeaways,
       options: options.map((opt, idx) => ({
@@ -496,8 +452,7 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
         option_text: opt.option_text,
         is_correct: opt.is_correct,
         display_order: idx + 1,
-        // Per-option analysis is superseded by the combined Reverse Logic Box.
-        distractor_analysis: '',
+        distractor_analysis: opt.distractor_analysis || '',
       })),
     };
   };
@@ -768,21 +723,6 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
           onChange={(e) => setDetailedSolution(e.target.value)}
           placeholder="Step-by-step comprehensive solution..."
           style={{ ...textareaStyle, minHeight: 220 }}
-        />
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionTitleStyle}>Reverse Logic Box</div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
-          Write the reasoning for every option in one place — why the correct answer holds, and why each
-          distractor is tempting but wrong. This is shown to students as a single combined explanation.
-        </div>
-        <textarea
-          rows={16}
-          value={reverseLogic}
-          onChange={(e) => setReverseLogic(e.target.value)}
-          placeholder={'Option A — ...\n\nOption B — ...\n\nOption C — ...\n\nOption D — ...'}
-          style={{ ...textareaStyle, minHeight: 300 }}
         />
       </div>
 
