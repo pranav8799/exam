@@ -2,12 +2,15 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Hero from '../islands/Hero';
 import CTA from '../islands/CTA';
-import { WorkflowSection } from '@app/components/landing/WorkflowSection';
 import { FeaturesSection } from '@app/components/landing/FeaturesSection';
 import { WhySection } from '@app/components/landing/WhySection';
 import { StatsSection } from '@app/components/landing/StatsSection';
 import { Testimonials } from '@app/components/landing/Testimonials';
 import ExamsSection from '../components/ExamsSection.astro';
+import PracticeResults from '../components/home/PracticeResults.astro';
+import HowItWorks from '../components/home/HowItWorks.astro';
+import YearwisePapers from '../components/home/YearwisePapers.astro';
+import Community from '../components/home/Community.astro';
 import { organizationLd, websiteLd } from '../lib/jsonld';
 
 // Rendered per request so the exams section shows live paper counts (the API client caches for 5 minutes)
@@ -21,11 +24,14 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
   jsonLd={[organizationLd, websiteLd]}
 >
   <Hero client:load path="/" />
-  <WorkflowSection />
+  <PracticeResults />
+  <HowItWorks />
   <ExamsSection marquee />
+  <YearwisePapers />
   <FeaturesSection />
   <WhySection />
   <StatsSection client:visible />
   <Testimonials client:visible />
+  <Community />
   <CTA client:visible />
 </BaseLayout>

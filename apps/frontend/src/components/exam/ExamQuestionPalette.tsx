@@ -465,7 +465,7 @@ export function ExamQuestionPalette({
               }
             }}
           >
-            {isRevealed ? t('solutionRevealed') : t('submitAndShowSolution')}
+            {isRevealed ? t('solutionRevealed') : t('showAnswer')}
           </button>
         )}
 

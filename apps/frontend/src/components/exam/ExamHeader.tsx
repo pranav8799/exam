@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, ChevronRight, Focus, Minimize2, SlidersHorizontal, Lightbulb, Globe } from 'lucide-react';
+import { Clock, ChevronRight, Focus, Minimize2, SlidersHorizontal, Globe } from 'lucide-react';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { getLanguageOption } from '../../constants/languages';
 import { useExamText } from '../../i18n/examText';
@@ -354,10 +354,11 @@ export function ExamHeader({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 3,
-              width: recsCount ? 'auto' : controlSize,
+              width: 'auto',
               minWidth: controlSize,
               ...controlBox,
-              padding: recsCount ? '0 8px' : 0,
+              padding: '0 10px',
+              whiteSpace: 'nowrap',
               borderRadius: 'var(--radius)',
               border: '1px solid rgba(255, 255, 255, 0.25)',
               backgroundColor: 'rgba(255, 255, 255, 0.09)',
@@ -368,11 +369,15 @@ export function ExamHeader({
               fontWeight: 700,
               transition: 'all 0.15s ease',
             }}
-            title="Recommended Questions"
-            aria-label="Show recommended questions"
+            title={t('similarQuestions')}
+            aria-label={t('similarQuestions')}
           >
-            <Lightbulb size={15} />
-            {!!recsCount && <span>{recsCount}</span>}
+            <span>{t('similarQuestions')}</span>
+            {!!recsCount && (
+              <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: 'var(--primary-red)', color: '#fff', fontSize: 11, lineHeight: '18px', textAlign: 'center' }}>
+                {recsCount}
+              </span>
+            )}
           </button>
         )}
         {onToggleFocusMode && (

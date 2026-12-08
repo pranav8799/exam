@@ -14,12 +14,42 @@ import {
   deleteStudyActivity,
 } from '../services/studyPlannerService';
 import { formatEnum } from '../utils/formatEnum';
+import { fetchPlannerSettings, PlannerSettings } from '../services/plannerService';
+import { useBreakpoint } from '../hooks/useBreakpoint';
 
-type Tab = PlannerTab | 'logs' | 'history';
+type Tab = PlannerTab;
 const PLANNER_TABS: PlannerTab[] = ['aaj', 'plan', 'progress', 'syllabus', 'revision'];
+
+/** The planner's five sections, in plain words, with one line saying what each is for. */
+const TAB_INFO: { key: Tab; label: string; icon: (p: { size?: number }) => React.JSX.Element; help: string }[] = [
+  { key: 'aaj', label: 'Today', icon: Ico.Check, help: "Today's tasks from your plan. Tick each one off when you finish it." },
+  { key: 'plan', label: 'My Plan', icon: Ico.Cal, help: 'Choose your exam, exam date and daily hours. We build a day-by-day plan for you.' },
+  { key: 'progress', label: 'Progress', icon: Ico.Chart, help: 'How much of your plan is done, your logged study sessions and every task you have completed.' },
+  { key: 'syllabus', label: 'Syllabus', icon: Ico.Book, help: 'Mark topics as covered and see what is still left in your syllabus.' },
+  { key: 'revision', label: 'Revision', icon: Ico.Clock, help: 'Revise weak subjects and mistakes you keep repeating in tests.' },
+];
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const localDay = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** Days in a row (ending today, or yesterday if nothing yet today) with any study logged or task done. */
+function studyStreak(days: Set<string>): number {
+  const d = new Date();
+  if (!days.has(localDay(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(localDay(d))) {
+    n += 1;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
 
 export function StudyPlannerPage() {
   const [activeTab, setActiveTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).get('plan') ? 'plan' : 'aaj'));
+  // Inside Progress: logged study sessions or completed tasks
+  const [recordsView, setRecordsView] = useState<'logs' | 'history'>('logs');
+  const [plannerSettings, setPlannerSettings] = useState<PlannerSettings | null>(null);
+  const { isMobile } = useBreakpoint();
   const [tasks, setTasks] = useState<StudyTaskItem[]>([]);
   const [activities, setActivities] = useState<StudyActivityItem[]>([]);
   const [summary, setSummary] = useState<StudySummaryResponse | null>(null);
@@ -62,10 +92,15 @@ export function StudyPlannerPage() {
     loadActivity();
   }, []);
 
+  useEffect(() => {
+    fetchPlannerSettings().then(setPlannerSettings).catch(() => {});
+  }, []);
+
   /** Something in the planner changed: refresh the planner views and the logs/history. */
   const plannerChanged = () => {
     setPlannerVersion((v) => v + 1);
     loadActivity();
+    fetchPlannerSettings().then(setPlannerSettings).catch(() => {});
   };
 
   const handleDeleteActivity = async (activityId: string, e: React.MouseEvent) => {
@@ -154,6 +189,33 @@ export function StudyPlannerPage() {
   });
 
 
+  // Days left to the exam date chosen in My Plan
+  const examDate = plannerSettings?.prefs?.exam_date || null;
+  const daysToExam = examDate
+    ? Math.ceil((new Date(`${examDate}T00:00:00`).getTime() - new Date(`${localDay(new Date())}T00:00:00`).getTime()) / 86400000)
+    : null;
+  const streak = studyStreak(
+    new Set<string>([
+      ...activities.map((a) => (a.date || '').slice(0, 10)),
+      ...tasks.filter((t) => t.is_completed && t.completed_at).map((t) => localDay(new Date(t.completed_at as string))),
+    ]),
+  );
+  const doneTasksCount = tasks.filter((t) => t.is_completed).length;
+  const tabInfo = TAB_INFO.find((x) => x.key === activeTab) || TAB_INFO[0];
+
+  const statCard: React.CSSProperties = {
+    backgroundColor: 'var(--bg-card)', padding: '14px 16px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', minWidth: 0,
+  };
+  const statLabel: React.CSSProperties = { fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 };
+  const statValue: React.CSSProperties = { fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.2 };
+  const statUnit: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' };
+
+  const openLog = () => {
+    setLogModalInitialSubject('');
+    setLogModalInitialTopic('');
+    setIsLogModalOpen(true);
+  };
+
   return (
     <StudentLayout pageTitle="Study Planner">
       {/* Modals */}
@@ -170,96 +232,133 @@ export function StudyPlannerPage() {
         onSuccess={plannerChanged}
       />
 
-      {/* Header Hero Banner */}
+      {/* Header: what this page is, and the two quick actions */}
       <section style={{
-        marginBottom: 32, padding: 32, borderRadius: 'var(--radius)',
+        marginBottom: 18, padding: 'clamp(18px, 3vw, 26px)', borderRadius: 'var(--radius)',
         backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-default)',
         boxShadow: 'var(--shadow-color-base)',
         backgroundImage: 'linear-gradient(135deg, rgba(91,92,235,0.08) 0%, rgba(34,197,94,0.06) 100%)',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 20
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16
       }}>
-        <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px', backgroundColor: 'var(--accent-bg)', borderRadius: 'var(--radius)', marginBottom: 10, border: '1px solid var(--accent-border)' }}>
-            <Ico.Cal size={14} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase' }}>Plan · Track · Revise</span>
-          </div>
-          <h1 style={{ fontSize: 28, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>Study Planner</h1>
-          <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: 0 }}>Generate a day-by-day plan from your exam syllabus, tick tasks off as you go, and track your coverage.</p>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <h1 style={{ fontSize: 'clamp(22px, 3vw, 28px)', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>Study Planner</h1>
+          <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: 0, maxWidth: 560 }}>
+            Make a plan once, then just follow today's tasks. Your progress is tracked for you.
+          </p>
         </div>
-
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' }}>
           <button
-            onClick={() => {
-              setLogModalInitialSubject('');
-              setLogModalInitialTopic('');
-              setIsLogModalOpen(true);
-            }}
+            type="button"
+            onClick={() => setIsCreateModalOpen(true)}
             style={{
-              padding: '12px 20px', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)',
-              borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', fontSize: 14, fontWeight: 700, cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 8, boxShadow: 'var(--shadow-color-base)'
+              padding: '11px 18px', backgroundColor: 'var(--accent-primary)', color: '#fff', borderRadius: 'var(--radius)', border: 'none',
+              fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              flex: isMobile ? 1 : undefined,
             }}
           >
-            <Ico.Clock size={16} /> Log Study Session
+            <Ico.Plus size={16} /> Add task
+          </button>
+          <button
+            type="button"
+            onClick={openLog}
+            style={{
+              padding: '11px 18px', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', borderRadius: 'var(--radius)',
+              border: '1px solid var(--border-default)', fontSize: 14, fontWeight: 700, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flex: isMobile ? 1 : undefined,
+            }}
+          >
+            <Ico.Clock size={16} /> Log study time
           </button>
         </div>
       </section>
 
-      {/* Top Summary Stat Cards */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-        gap: 16,
-        marginBottom: 24
+      {/* How it works: three steps, each opens its section */}
+      <ol aria-label="How the planner works" style={{
+        listStyle: 'none', margin: '0 0 18px', padding: 0, display: 'grid',
+        gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: 10,
       }}>
-        <div style={{ backgroundColor: 'var(--bg-card)', padding: '18px 20px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)' }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 }}>Total Logged Study Time</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--accent-primary)' }}>
-            {summary?.total_logged_hours || 0} <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-muted)' }}>hrs</span>
-          </div>
-        </div>
+        {([
+          { n: 1, title: 'Make your plan', text: 'Pick your exam, date and daily hours.', tab: 'plan' as Tab },
+          { n: 2, title: "Do today's tasks", text: 'Open Today and tick tasks off.', tab: 'aaj' as Tab },
+          { n: 3, title: 'Track and revise', text: 'Check progress, then revise weak topics.', tab: 'progress' as Tab },
+        ]).map((step) => {
+          const on = activeTab === step.tab;
+          return (
+            <li key={step.n}>
+              <button
+                type="button"
+                onClick={() => setActiveTab(step.tab)}
+                style={{
+                  width: '100%', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', cursor: 'pointer',
+                  padding: '12px 14px', borderRadius: 'var(--radius)', fontFamily: 'inherit',
+                  border: `1px solid ${on ? 'var(--accent-primary)' : 'var(--border-default)'}`,
+                  backgroundColor: on ? 'var(--accent-bg)' : 'var(--bg-card)',
+                }}
+              >
+                <span style={{
+                  width: 30, height: 30, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center',
+                  backgroundColor: on ? 'var(--accent-primary)' : 'var(--bg-subtle)', color: on ? '#fff' : 'var(--text-secondary)',
+                  fontWeight: 800, fontSize: 13,
+                }}>{step.n}</span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>{step.title}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-muted)' }}>{step.text}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
-        <div style={{ backgroundColor: 'var(--bg-card)', padding: '18px 20px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)' }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 }}>Practice Questions Attempted</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>
-            {summary?.total_questions_attempted || 0} <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-muted)' }}>Qs</span>
-          </div>
-        </div>
-
-        <div style={{ backgroundColor: 'var(--bg-card)', padding: '18px 20px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)' }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, marginBottom: 4 }}>Target Exam Focus</div>
-          <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
-            {user.target_exam || 'UPSC CSE'} {user.target_year || '2026'}
-          </div>
-          {user.optional_subject && (
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Optional: {user.optional_subject}
-            </div>
+      {/* At a glance */}
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: 10, marginBottom: 20 }}>
+        <div style={statCard}>
+          <div style={statLabel}>Exam countdown</div>
+          {daysToExam !== null && daysToExam >= 0 ? (
+            <div style={statValue}>{daysToExam} <span style={statUnit}>{daysToExam === 1 ? 'day left' : 'days left'}</span></div>
+          ) : (
+            <button type="button" onClick={() => setActiveTab('plan')}
+              style={{ ...statValue, fontSize: 14, color: 'var(--accent-primary)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
+              Set exam date →
+            </button>
           )}
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            title={`${user.target_exam || 'UPSC CSE'} ${user.target_year || ''}`}>
+            {user.target_exam || 'UPSC CSE'} {user.target_year || ''}{user.optional_subject ? ` · Optional: ${user.optional_subject}` : ''}
+          </div>
+        </div>
+        <div style={statCard}>
+          <div style={statLabel}>Study streak</div>
+          <div style={statValue}>{streak} <span style={statUnit}>{streak === 1 ? 'day' : 'days'}</span></div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{streak ? 'Keep it going today' : 'Study today to start one'}</div>
+        </div>
+        <div style={statCard}>
+          <div style={statLabel}>Study time logged</div>
+          <div style={{ ...statValue, color: 'var(--accent-primary)' }}>{summary?.total_logged_hours || 0} <span style={statUnit}>hrs</span></div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{doneTasksCount} tasks completed</div>
+        </div>
+        <div style={statCard}>
+          <div style={statLabel}>Questions practised</div>
+          <div style={statValue}>{summary?.total_questions_attempted || 0} <span style={statUnit}>Qs</span></div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>From logged sessions</div>
         </div>
       </div>
-      {/* Main Tabs Navigation */}
-      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: '1px solid var(--border-default)', paddingBottom: 12, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        {([
-          { key: 'aaj', label: 'Aaj', icon: Ico.Check },
-          { key: 'plan', label: 'Plan', icon: Ico.Cal },
-          { key: 'progress', label: 'Progress', icon: Ico.Cal },
-          { key: 'syllabus', label: 'Syllabus', icon: Ico.Check },
-          { key: 'revision', label: 'Revision', icon: Ico.Clock },
-          { key: 'logs', label: `Study Logs (${activities.length})`, icon: Ico.Clock },
-          { key: 'history', label: `History (${completedTasks.length})`, icon: Ico.Check },
-        ] as { key: Tab; label: string; icon: typeof Ico.Cal }[]).map(tab => (
+
+      {/* Sections */}
+      <div role="tablist" aria-label="Planner sections" style={{ display: 'flex', gap: 6, marginBottom: 8, borderBottom: '1px solid var(--border-default)', paddingBottom: 10, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        {TAB_INFO.map(tab => (
           <button
             key={tab.key}
+            type="button"
             role="tab"
             aria-selected={activeTab === tab.key}
             onClick={() => setActiveTab(tab.key)}
             style={{
-              padding: '10px 16px', borderRadius: 'var(--radius)', border: 'none',
+              padding: '9px 14px', borderRadius: 'var(--radius)', border: 'none',
               backgroundColor: activeTab === tab.key ? 'var(--accent-bg)' : 'transparent',
               color: activeTab === tab.key ? 'var(--accent-primary)' : 'var(--text-secondary)',
-              fontSize: 13, fontWeight: 600, cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.2s',
+              fontSize: 14, fontWeight: 700, cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 7, transition: 'all 0.2s',
               whiteSpace: 'nowrap', flexShrink: 0
             }}
           >
@@ -267,6 +366,7 @@ export function StudyPlannerPage() {
           </button>
         ))}
       </div>
+      <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 16px' }}>{tabInfo.help}</p>
 
       <div style={{ width: '100%' }}>
         {PLANNER_TABS.includes(activeTab as PlannerTab) && (
@@ -279,17 +379,40 @@ export function StudyPlannerPage() {
           />
         )}
 
+        {/* Progress: study sessions and completed tasks, one at a time */}
+        {activeTab === 'progress' && (
+          <div role="tablist" aria-label="Study records" style={{ display: 'inline-flex', gap: 4, padding: 4, margin: '16px 0 12px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', backgroundColor: 'var(--bg-subtle)', maxWidth: '100%', overflowX: 'auto' }}>
+            {([
+              { key: 'logs' as const, label: `Study sessions (${activities.length})` },
+              { key: 'history' as const, label: `Completed tasks (${completedTasks.length})` },
+            ]).map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                role="tab"
+                aria-selected={recordsView === v.key}
+                onClick={() => setRecordsView(v.key)}
+                style={{
+                  padding: '8px 14px', borderRadius: 'var(--radius)', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
+                  fontSize: 13, fontWeight: 700,
+                  backgroundColor: recordsView === v.key ? 'var(--bg-card)' : 'transparent',
+                  color: recordsView === v.key ? 'var(--text-primary)' : 'var(--text-muted)',
+                  boxShadow: recordsView === v.key ? '0 1px 3px rgba(15,23,42,0.12)' : 'none',
+                }}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
+
             {/* TAB 3: STUDY SESSION LOGS TABLE */}
-            {activeTab === 'logs' && (
-              <div style={{ backgroundColor: 'var(--bg-card)', padding: 28, borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-color-base)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                  <h3 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>Logged Study Sessions History</h3>
+            {activeTab === 'progress' && recordsView === 'logs' && (
+              <div style={{ backgroundColor: 'var(--bg-card)', padding: 'clamp(16px, 3vw, 28px)', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-color-base)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+                  <h3 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>Your study sessions</h3>
                   <button
-                    onClick={() => {
-                      setLogModalInitialSubject('');
-                      setLogModalInitialTopic('');
-                      setIsLogModalOpen(true);
-                    }}
+                    onClick={openLog}
                     style={{
                       padding: '8px 14px', borderRadius: 'var(--radius)', border: 'none',
                       backgroundColor: 'var(--accent-primary)', color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer'
@@ -302,6 +425,33 @@ export function StudyPlannerPage() {
                 {activities.length === 0 ? (
                   <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
                     No study sessions logged yet. Log your study hours to build your streak!
+                  </div>
+                ) : isMobile ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {activities.map(a => (
+                      <div key={a.id} style={{ padding: 12, borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', backgroundColor: 'var(--bg-subtle)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>{a.date} · {a.duration_minutes} mins</div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>{formatEnum(a.subject || 'General Studies')}</div>
+                          {a.topic && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{formatEnum(a.topic)}</div>}
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 6, fontSize: 12 }}>
+                            <span style={{ fontWeight: 700, padding: '2px 8px', borderRadius: 'var(--radius)', backgroundColor: 'var(--accent-bg)', color: 'var(--accent-primary)' }}>
+                              {formatEnum(a.activity_type || 'CONCEPT_REVISION')}
+                            </span>
+                            {!!a.questions_attempted && <span style={{ color: 'var(--text-secondary)' }}>MCQs {a.questions_correct || 0}/{a.questions_attempted}</span>}
+                            <span style={{ color: '#F2B623', fontWeight: 700 }}>{'★'.repeat(Math.min(5, Math.max(1, a.confidence_rating || 4)))}</span>
+                          </div>
+                        </div>
+                        <button
+                          onClick={(e) => handleDeleteActivity(a.id, e)}
+                          title="Delete logged study session"
+                          aria-label="Delete logged study session"
+                          style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', padding: 6 }}
+                        >
+                          <Ico.Trash size={15} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <div style={{ overflowX: 'auto' }}>
@@ -359,11 +509,11 @@ export function StudyPlannerPage() {
 
 
             {/* TAB 4: STUDY HISTORY (COMPLETED TASKS) */}
-            {activeTab === 'history' && (
+            {activeTab === 'progress' && recordsView === 'history' && (
               <div style={{ backgroundColor: 'var(--bg-card)', padding: 'clamp(16px, 3vw, 28px)', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-color-base)' }}>
                 <div style={{ marginBottom: 20 }}>
-                  <h3 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>Completed Study History</h3>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Review previously completed topics and study targets.</div>
+                  <h3 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>Tasks you have completed</h3>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Search or filter by time to look back at what you covered.</div>
                 </div>
 
                 {/* History Filters */}
@@ -432,7 +582,7 @@ export function StudyPlannerPage() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   {completedTasks.length === 0 ? (
                     <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      No study tasks completed yet. Check off items from your Weekly Board to build history!
+                      No tasks completed yet. Tick off tasks in Today and they will show up here.
                     </div>
                   ) : (
                     completedTasks.map(t => {

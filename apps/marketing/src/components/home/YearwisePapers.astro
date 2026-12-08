@@ -1,0 +1,69 @@
+---
+/**
+ * "Year-wise PYQ papers with solutions": one card per exam with its latest papers.
+ * Years come live from the backend; each link starts that year's paper as a free guest test.
+ */
+import { getCollection } from 'astro:content';
+import { api, type ExamCoverage } from '../../lib/api';
+
+const LATEST = 6;
+const exams = (await getCollection('exams')).sort((a, b) => a.data.order - b.data.order);
+let coverage: ExamCoverage[] = [];
+try {
+  coverage = (await api.examCoverage()).exams;
+} catch (err) {
+  console.error('year-wise papers: could not load coverage', err);
+}
+
+const cards = exams
+  .map((e) => {
+    const c = e.data.examCode ? coverage.find((x) => x.code === e.data.examCode) : undefined;
+    const years = [...(c?.years ?? [])].sort((a, b) => b - a);
+    const paper = (year: number) =>
+      `/guest-exam?${new URLSearchParams({ exam: e.data.practiceExam, locked: 'true', count: '10', year: String(year) }).toString()}`;
+    const range = c?.first_year && c?.last_year ? (c.first_year === c.last_year ? `${c.first_year}` : `${c.first_year}–${c.last_year}`) : null;
+    return { id: e.id, name: e.data.shortName, years: years.slice(0, LATEST), total: years.length, range, paper };
+  })
+  .filter((c) => c.years.length > 0);
+---
+
+{cards.length > 0 && (
+  <section id="papers" class="landing-section-padding hm-alt" aria-labelledby="papers-h">
+    <div class="landing-container hm-wrap">
+      <h2 id="papers-h" class="hm-h2">Year-wise PYQ papers with solutions</h2>
+      <p class="hm-sub">Solve a full paper from a past year and check every answer with its explanation.</p>
+      <div class="hm-yrs">
+        {cards.map((c) => (
+          <div class="hm-yc">
+            <h3>{c.name}</h3>
+            <p>{c.total > 1 ? `${c.total} papers · latest first` : 'Latest paper'}</p>
+            <ul>
+              {c.years.map((y) => (
+                <li><a href={c.paper(y)}>{`${c.name} ${y} Paper + Solutions`}</a></li>
+              ))}
+            </ul>
+            <a class="hm-all" href={`/practice/${c.id}`}>All {c.name} papers{c.range ? ` (${c.range})` : ''} →</a>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+)}
+
+<style>
+  .hm-yrs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .hm-yc { background: var(--bg-body); border: 1px solid var(--border-color); border-radius: 14px; padding: 18px; min-width: 0; }
+  .hm-yc h3 { font-size: 18px; font-weight: 800; color: var(--text-main); margin: 0 0 2px; }
+  .hm-yc p { font-size: 14px; color: var(--text-muted); margin: 0 0 10px; }
+  .hm-yc ul { list-style: none; padding: 0; margin: 0; }
+  .hm-yc li { border-top: 1px dashed var(--border-color); }
+  .hm-yc li a {
+    display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; font-weight: 500; font-size: 14.5px;
+    color: var(--text-main); text-decoration: none; min-height: 44px; align-items: center;
+  }
+  .hm-yc li a::after { content: '\2192'; color: var(--primary-red); flex: none; }
+  .hm-yc li a:hover { color: var(--primary-red); }
+  .hm-all { display: inline-block; margin-top: 8px; font-weight: 700; color: var(--primary-red); font-size: 14px; text-decoration: none; }
+  @media (max-width: 1000px) { .hm-yrs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .hm-yrs { grid-template-columns: minmax(0, 1fr); } }
+</style>

@@ -1832,9 +1832,10 @@ export function GuestExamPage() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 3,
-                width: displayRecs.length ? 'auto' : 32,
+                width: 'auto',
                 height: 32,
-                padding: displayRecs.length ? '0 8px' : 0,
+                padding: '0 10px',
+                whiteSpace: 'nowrap',
                 borderRadius: 'var(--radius)',
                 border: '1px solid rgba(255, 255, 255, 0.25)',
                 backgroundColor: 'rgba(255, 255, 255, 0.09)',
@@ -1845,11 +1846,15 @@ export function GuestExamPage() {
                 fontWeight: 700,
                 transition: 'all 0.15s ease',
               }}
-              title="Recommended Questions"
-              aria-label="Show recommended questions"
+              title="Similar Questions"
+              aria-label="Similar Questions"
             >
-              <Lightbulb size={15} />
-              {!!displayRecs.length && <span>{displayRecs.length}</span>}
+              <span>Similar Questions</span>
+              {!!displayRecs.length && (
+                <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: 'var(--primary-red)', color: '#fff', fontSize: 11, lineHeight: '18px', textAlign: 'center' }}>
+                  {displayRecs.length}
+                </span>
+              )}
             </button>
           )}
           {/* The session's language: chosen before starting, fixed until it ends */}

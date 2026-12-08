@@ -5,6 +5,7 @@ import { FLAT_SYLLABUS_NODES, FlatSyllabusNode } from '../../constants/syllabusD
 import { fetchMasterSyllabus } from '../../services/examService';
 import { fetchActiveExamTypes } from '../../services/examTypeService';
 import { ExamType } from '../../types/examType';
+import { FeaturedPyqs, FeaturedQuestion } from './FeaturedPyqs';
 
 interface HeroSectionProps {
   onSignup?: () => void;
@@ -83,12 +84,13 @@ export function HeroSection({}: HeroSectionProps) {
     return shuffled;
   };
 
-    const [featuredQuestions, setFeaturedQuestions] = useState<any[]>([]);
+    const [featuredQuestions, setFeaturedQuestions] = useState<FeaturedQuestion[]>([]);
   const [isLoadingFeatured, setIsLoadingFeatured] = useState(false);
 
   useEffect(() => {
     setIsLoadingFeatured(true);
-    let url = '/api/v1/questions/recommended?limit=6';
+    // A pool of questions; FeaturedPyqs picks the same three for everyone each day.
+    let url = '/api/v1/questions/recommended?limit=30';
     if (selectedExam !== 'All Exams') {
       const examParam = selectedExam === 'UPSC Civil Services Examination' ? 'UPSC' : (selectedExam === 'Maharashtra public service  commission' ? 'MPSC' : selectedExam);
       url += `&exam_name=${encodeURIComponent(examParam)}`;
@@ -96,11 +98,9 @@ export function HeroSection({}: HeroSectionProps) {
     fetch(url)
       .then((res) => res.json())
       .then((data) => {
-        // Shuffle the results
         const items = data.items || data || [];
         if (Array.isArray(items)) {
-            const shuffled = [...items].sort(() => 0.5 - Math.random());
-            setFeaturedQuestions(shuffled.slice(0, 6));
+            setFeaturedQuestions(items);
         } else {
             setFeaturedQuestions([]);
         }
@@ -770,178 +770,8 @@ export function HeroSection({}: HeroSectionProps) {
         </div>
       </div>
 
-      {/* Featured Solved PYQs Section (Filters dynamically) */}
-      <div id="featured-pyqs" style={{ maxWidth: 1080, margin: '64px auto 0', padding: '0 24px' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 24,
-          }}
-        >
-          <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--deep-navy)', margin: 0 }}>
-            Featured Solved PYQs
-          </h2>
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              const params = new URLSearchParams({ count: '20' });
-              if (selectedExam !== 'All Exams') params.set('exam', selectedExam);
-              navigate(`/guest-exam?${params.toString()}`);
-            }}
-            style={{
-              fontSize: 14,
-              color: 'var(--primary-red)',
-              fontWeight: 600,
-              textDecoration: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            View all questions &rarr;
-          </a>
-        </div>
-
-        {featuredQuestions.length === 0 && !isLoadingFeatured ? (
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-            }}
-          >
-            <div
-              onClick={() => {
-                const params = new URLSearchParams({ count: '10' });
-                if (selectedExam !== 'All Exams') params.set('exam', selectedExam === 'UPSC' ? 'UPSC CSE' : selectedExam);
-                navigate(`/guest-exam?${params.toString()}`);
-              }}
-              style={{
-                background: 'var(--bg-card)',
-                border: '1px solid #E2E8F0',
-                borderRadius: 8,
-                padding: 24,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-                cursor: 'pointer',
-                transition: 'box-shadow 0.15s ease, transform 0.15s ease',
-                textAlign: 'center',
-                maxWidth: 400,
-                width: '100%',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.boxShadow = '0 6px 18px rgba(15, 23, 42, 0.08)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'none';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
-                <Target size={32} style={{ color: 'var(--primary-red)' }} />
-              </div>
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--deep-navy)', margin: 0 }}>
-                Start Random Practice
-              </h3>
-              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                Jump into a random mix of questions for <strong>{selectedExam}</strong> right away!
-              </p>
-              <div style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--primary-red)', fontWeight: 600, fontSize: 14 }}>
-                Launch Session <ArrowRight size={16} />
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-              gap: 18,
-            }}
-          >
-            {featuredQuestions.map((q, i) => (
-              <div
-                key={i}
-                onClick={() =>
-                  navigate(
-                    `/guest-exam?exam=${encodeURIComponent(selectedExam !== 'All Exams' ? selectedExam : (q.exam_name || 'UPSC CSE'))}&subject=${encodeURIComponent(q.subject_name || 'General')}&count=10`,
-                  )
-                }
-                style={{
-                  background: 'var(--bg-card)',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 8,
-                  padding: 20,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 12,
-                  cursor: 'pointer',
-                  transition: 'box-shadow 0.15s ease, transform 0.15s ease',
-                  textAlign: 'left',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = '0 6px 18px rgba(15, 23, 42, 0.08)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'none';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                >
-                  <span
-                    style={{
-                      background: '#FFF1F2',
-                      color: 'var(--primary-red)',
-                      padding: '2px 8px',
-                      borderRadius: 4,
-                      letterSpacing: '0.04em',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {q.subject_name || 'General'}
-                  </span>
-                  <span style={{ color: 'var(--text-disabled)' }}>{`${q.exam_name || ''} ${q.source_year || ''}`.trim()}</span>
-                </div>
-                <p
-                  style={{
-                    fontSize: 15,
-                    color: '#1E293B',
-                    lineHeight: 1.5,
-                    margin: 0,
-                    flex: 1,
-                    fontWeight: 500,
-                  }}
-                >
-                  {q.text || q.question_text}
-                </p>
-                <span
-                  style={{
-                    fontSize: 13,
-                    color: '#0369A1',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  View question &rarr;
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* Featured Solved PYQs: three a day, each opens with its answer */}
+      <FeaturedPyqs questions={featuredQuestions} loading={isLoadingFeatured} selectedExam={selectedExam} />
     </section>
   );
 }

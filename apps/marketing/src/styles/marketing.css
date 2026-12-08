@@ -91,3 +91,25 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 
 .mk-pagination { display: flex; justify-content: space-between; gap: 12px; margin-top: 32px; }
 .prose > table { display: block; overflow-x: auto; }
+
+/* Home page sections (components/home) */
+.hm-wrap { max-width: 1120px; }
+.hm-alt { background: var(--bg-card); border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
+.hm-h2 { font-size: clamp(24px, 4vw, 34px); font-weight: 800; color: var(--text-main); margin: 0 0 8px; line-height: 1.2; }
+.hm-sub { color: var(--text-muted); max-width: 56ch; margin: 0 0 clamp(20px, 3vw, 28px); font-size: 16px; line-height: 1.6; }
+.hm-tabs { display: flex; gap: 8px; margin-bottom: 18px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.hm-tabs::-webkit-scrollbar { display: none; }
+.hm-tab {
+  flex: none; border: 1.5px solid var(--border-color); background: var(--bg-card); color: var(--text-main); border-radius: 10px;
+  padding: 8px 16px; min-height: 44px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer;
+}
+.hm-tab[aria-selected='true'] { border-color: var(--deep-navy); background: var(--deep-navy); color: #fff; }
+.hm-note { font-size: 13px; color: var(--text-muted); margin: 8px 0 0; }
+.hm-pill { display: inline-block; border-radius: 20px; padding: 1px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hm-pill.r { background: #fdecee; color: #e31b23; }
+.hm-pill.g { background: #e6f5ee; color: #1f8a5b; }
+.hm-pill.a { background: #fbf1de; color: #b7791f; }
+@media (max-width: 480px) {
+  .hm-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; gap: 6px; }
+  .hm-tab { padding: 8px 6px; font-size: 13px; line-height: 1.25; white-space: normal; }
+}

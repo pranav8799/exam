@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { StudentLayout } from '../components/student/StudentLayout';
 import {
   listExams,
@@ -31,6 +31,14 @@ import { useBreakpoint } from '../hooks/useBreakpoint';
 
 const API_BASE_URL = '/api/v1';
 type Screen = 'choice' | 'year' | 'subject' | 'analysis';
+
+/** A topic and the years it was asked in, for "Most repeated topics". */
+interface RepeatedTopic {
+  subject: string;
+  topic: string;
+  questions: number;
+  years: number[];
+}
 
 interface DisplayExam {
   id: number | string;
@@ -1328,6 +1336,7 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
   const [freqData, setFreqData] = useState<{ name: string; count: number }[]>([]);
   const [freqTopicData, setFreqTopicData] = useState<Record<string, { topic: string; count: number }[]>>({});
   const [yearwiseTableData, setYearwiseTableData] = useState<any>(null);
+  const [repeatedTopics, setRepeatedTopics] = useState<RepeatedTopic[]>([]);
   const [freqLoading, setFreqLoading] = useState(true);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [availableExams, setAvailableExams] = useState<{ val: string; label: string }[]>([]);
@@ -1408,6 +1417,7 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
         const subjTopicCount: Record<string, Record<string, number>> = {};
         const subjYearCount: Record<string, Record<number, number>> = {};
         const allYearsSet = new Set<number>();
+        const topicStats = new Map<string, RepeatedTopic>();
 
         items.forEach((q: any) => {
           const h = q.hierarchy?.[0] || {};
@@ -1422,7 +1432,22 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
             if (!subjYearCount[subj]) subjYearCount[subj] = {};
             subjYearCount[subj][year] = (subjYearCount[subj][year] || 0) + 1;
           }
+          if (subj !== 'Uncategorized' && topic !== 'General') {
+            const k = `${subj}|${topic}`;
+            const ts: RepeatedTopic = topicStats.get(k) || { subject: subj, topic, questions: 0, years: [] };
+            ts.questions += 1;
+            if (year && !ts.years.includes(year)) ts.years.push(year);
+            topicStats.set(k, ts);
+          }
         });
+
+        // Same order as the exam practice pages: asked in the most years, then most questions
+        setRepeatedTopics(
+          [...topicStats.values()]
+            .map((ts) => ({ ...ts, years: [...ts.years].sort((a, b) => a - b) }))
+            .sort((a, b) => b.years.length - a.years.length || b.questions - a.questions || a.topic.localeCompare(b.topic))
+            .slice(0, 10),
+        );
 
         const sorted = Object.entries(subjCount).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
         setFreqData(sorted);
@@ -1565,6 +1590,8 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
                 const examLabel = freqExamFilter === 'all' ? 'all exams' : (availableExams.find((x) => x.val === freqExamFilter)?.label ?? freqExamFilter);
                 const th: React.CSSProperties = { padding: '10px 16px 14px', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', textAlign: 'right' };
                 const td: React.CSSProperties = { padding: '12px 16px', fontSize: 14, color: 'var(--text-primary)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+                // The subject column stays in view while the year columns scroll sideways
+                const stickyCol: React.CSSProperties = { position: 'sticky', left: 0, zIndex: 1, boxShadow: 'inset -1px 0 0 var(--border-default), 6px 0 8px -8px rgba(15,23,42,.35)' };
                 return (
                   <div>
                     <h3 id="pyqYrH" style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 14px 0' }}>
@@ -1574,7 +1601,7 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
                       <table aria-labelledby="pyqYrH" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 480 }}>
                         <thead>
                           <tr>
-                            <th scope="col" style={{ ...th, textAlign: 'left' }}>Subject</th>
+                            <th scope="col" style={{ ...th, ...stickyCol, textAlign: 'left', background: 'var(--bg-card)', zIndex: 2 }}>Subject</th>
                             {T.years.map((yr: number) => <th scope="col" key={yr} style={th}>{yr}</th>)}
                             <th scope="col" style={th}>Total</th>
                           </tr>
@@ -1582,7 +1609,7 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
                         <tbody>
                           {rows.map((subj: string, i: number) => (
                             <tr key={subj} style={{ background: bands[i % bands.length] }}>
-                              <th scope="row" style={{ ...td, textAlign: 'left', fontWeight: 700, maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={subj}>{subj}</th>
+                              <th scope="row" style={{ ...td, ...stickyCol, textAlign: 'left', fontWeight: 700, maxWidth: isMobile ? 130 : 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', background: `linear-gradient(${bands[i % bands.length]}, ${bands[i % bands.length]}), var(--bg-card)` }} title={subj}>{subj}</th>
                               {T.years.map((yr: number) => {
                                 const val = T.cells[subj]?.[yr] || 0;
                                 return <td key={yr} style={{ ...td, fontWeight: 500, color: val > 0 ? 'var(--text-primary)' : 'var(--text-muted)' }}>{val}</td>;
@@ -1591,13 +1618,59 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
                             </tr>
                           ))}
                           <tr>
-                            <th scope="row" style={{ ...td, textAlign: 'left', fontWeight: 700, paddingTop: 16 }}>Total</th>
+                            <th scope="row" style={{ ...td, ...stickyCol, textAlign: 'left', fontWeight: 700, paddingTop: 16, background: 'var(--bg-card)' }}>Total</th>
                             {T.years.map((yr: number) => <td key={yr} style={{ ...td, fontWeight: 800, paddingTop: 16 }}>{T.colTotals[yr] || 0}</td>)}
                             <td style={{ ...td, fontWeight: 800, paddingTop: 16 }}>{grand}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
+                  </div>
+                );
+              })()}
+
+              {/* Most repeated topics: asked in the most years */}
+              {repeatedTopics.length > 0 && (() => {
+                const examLabel = freqExamFilter === 'all' ? 'all exams' : (availableExams.find((x) => x.val === freqExamFilter)?.label ?? freqExamFilter);
+                const yearCount = yearwiseTableData?.years?.length || 0;
+                return (
+                  <div>
+                    <h3 id="pyqRepH" style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 4px 0' }}>
+                      Most repeated topics, {examLabel}
+                    </h3>
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 14px 0' }}>
+                      Topics asked in the most years{yearCount > 1 ? ` (out of ${yearCount} years)` : ''}. Start with these.
+                    </p>
+                    <ol aria-labelledby="pyqRepH" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {repeatedTopics.map((rt, i) => (
+                        <li
+                          key={`${rt.subject}|${rt.topic}`}
+                          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 12, border: '1px solid var(--border-default)', background: 'var(--bg-subtle)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}
+                        >
+                          <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'var(--primary-red)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 800, flexShrink: 0 }}>{i + 1}</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>{rt.topic}</div>
+                            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {rt.subject} · {rt.questions} {rt.questions === 1 ? 'question' : 'questions'} · asked in {rt.years.length} {rt.years.length === 1 ? 'year' : 'years'}
+                            </div>
+                            {rt.years.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                                {rt.years.map((y) => (
+                                  <span key={y} style={{ fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 6, background: 'var(--bg-card)', border: '1px solid var(--border-default)', color: 'var(--text-secondary)' }}>{y}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/practice-exam?subject=${encodeURIComponent(rt.subject)}&topic=${encodeURIComponent(rt.topic)}`)}
+                            style={{ height: 34, padding: '0 14px', borderRadius: 8, background: 'var(--accent-bg)', color: 'var(--accent-primary)', border: '1px solid var(--accent-border)', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, ...(isMobile && { marginLeft: 42 }) }}
+                          >
+                            Practise
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
                   </div>
                 );
               })()}
@@ -1612,8 +1685,18 @@ function AnalysisScreen({ onBack }: { onBack: () => void }) {
 /* ══════════════════════════════════════════════════════════════════════
    ROOT PAGE
 ══════════════════════════════════════════════════════════════════════ */
+const SCREENS: Screen[] = ['choice', 'year', 'subject', 'analysis'];
+
 export function PYQSelectionPage() {
-  const [screen, setScreen] = useState<Screen>('choice');
+  // The open screen lives in the URL (?view=year), so "PYQs Simulation" in the sidebar (plain /pyq)
+  // and the browser's Back button both return to the first screen.
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') as Screen | null;
+  const screen: Screen = view && SCREENS.includes(view) ? view : 'choice';
+  const setScreen = (next: Screen) => {
+    setParams(next === 'choice' ? {} : { view: next });
+    window.scrollTo(0, 0);
+  };
 
   return (
     <StudentLayout pageTitle="PYQs Simulation">
