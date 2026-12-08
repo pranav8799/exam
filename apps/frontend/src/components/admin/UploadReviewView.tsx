@@ -153,6 +153,19 @@ function MetricCard({ title, value, supportingText, icon, isProcessing = false, 
 // ----------------------------------------------------------------------
 // 2. Table Row with Stage Checkpoint Hover & Dimming Behavior
 // ----------------------------------------------------------------------
+/** A paper's size: set from its PDF after extraction, and never below the questions found. */
+function paperSize(exam: { total_questions?: number | null; extracted_questions_count?: number | null }): number {
+  return Math.max(exam.total_questions || 0, exam.extracted_questions_count || 0) || 100;
+}
+
+/** Share of the paper's questions extracted, in whole percent: 100 only when none is missing. */
+function extractionPercent(extracted: number, total: number): number {
+  if (total <= 0) return 0;
+  if (extracted >= total) return 100;
+  return Math.floor((extracted / total) * 100);
+}
+
+// ----------------------------------------------------------------------
 function TableRowItem({
   exam,
   isLast,
@@ -171,7 +184,7 @@ function TableRowItem({
   const [rowHovered, setRowHovered] = useState(false);
   const [hoveredStageIndex, setHoveredStageIndex] = useState<number | null>(null);
 
-  const total = exam.total_questions || 100;
+  const total = paperSize(exam);
   const ext = exam.extracted_questions_count || 0;
   const keyCount = exam.key_mapped_count || 0;
   const expCount = exam.explanations_count || 0;
@@ -292,7 +305,7 @@ function TableRowItem({
               </span>
             </span>
             <span style={{ fontSize: 11, fontWeight: 700, color: s1Completed ? '#15803D' : isExtracting ? 'var(--status-warning)' : 'var(--text-muted)' }}>
-              {Math.min(100, Math.round((ext / (total || 1)) * 100))}%
+              {extractionPercent(ext, total)}%
             </span>
           </div>
 
@@ -301,7 +314,7 @@ function TableRowItem({
             <div
               style={{
                 height: '100%',
-                width: `${Math.min(100, Math.round((ext / (total || 1)) * 100))}%`,
+                width: `${extractionPercent(ext, total)}%`,
                 backgroundColor: s1Completed ? 'var(--status-success)' : isExtracting ? 'var(--status-warning)' : 'var(--text-disabled)',
                 transition: 'width 300ms ease-out',
               }}
@@ -429,7 +442,7 @@ function MobilePipelineCard({
   renderOverallStatusBadge: (exam: ExamPipelineStatusItem) => React.ReactNode;
   renderStatusBadge: (status: string) => React.ReactNode;
 }) {
-  const total = exam.total_questions || 100;
+  const total = paperSize(exam);
   const ext = exam.extracted_questions_count || 0;
   const keyCount = exam.key_mapped_count || 0;
   const expCount = exam.explanations_count || 0;
@@ -471,7 +484,7 @@ function MobilePipelineCard({
       (exam.status || '').toUpperCase() === 'PUBLISHED' ||
       (exam.status || '').toUpperCase() === 'PENDING_HUMAN_REVIEW');
 
-  const percent = Math.min(100, Math.round((ext / (total || 1)) * 100));
+  const percent = extractionPercent(ext, total);
 
   return (
     <div
@@ -2409,14 +2422,14 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                       <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--deep-navy)' }}>One-Pass Content Extraction</span>
                       <span style={{ fontSize: 12, fontWeight: 700, color: '#15803D' }}>
-                        {selectedExam.extracted_questions_count} / {selectedExam.total_questions || 100} Questions & Solutions
+                        {selectedExam.extracted_questions_count} / {paperSize(selectedExam)} Questions & Solutions
                       </span>
                     </div>
                     <div style={{ height: 6, background: 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
                       <div
                         style={{
                           height: '100%',
-                          width: `${Math.min(100, Math.round((selectedExam.extracted_questions_count / (selectedExam.total_questions || 100)) * 100))}%`,
+                          width: `${extractionPercent(selectedExam.extracted_questions_count || 0, paperSize(selectedExam))}%`,
                           background: 'var(--status-success)',
                         }}
                       />

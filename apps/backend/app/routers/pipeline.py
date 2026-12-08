@@ -486,14 +486,11 @@ async def get_exam_questions_extraction_status(
             }
         )
 
-    tot_expected = target_exam.total_questions or 100
-    missing_numbers = [
-        num for num in range(1, tot_expected + 1) if num not in extracted_numbers
-    ]
+    from app.pipeline.batch_processor import reconcile_exam_question_counts
 
-    target_exam.extracted_questions_count = len(questions)
-    target_exam.missing_questions_count = len(missing_numbers)
-    target_exam.missing_question_numbers_json = missing_numbers
+    reconcile_exam_question_counts(target_exam, extracted_numbers)
+    tot_expected = target_exam.total_questions or 0
+    missing_numbers = list(target_exam.missing_question_numbers_json or [])
     db.add(target_exam)
     await db.commit()
 

@@ -272,6 +272,31 @@ def _get_exam_lock(exam_id: int) -> asyncio.Lock:
     return _exam_commit_locks[exam_id]
 
 
+def reconcile_exam_question_counts(exam_obj: Any, question_numbers: Any) -> None:
+    """Sets a paper's size, extracted count and missing numbers from the questions found in its PDF.
+
+    The size set at upload is the exam type's usual one (UPSC: 100), which many papers don't have
+    (older UPSC papers have 150). Questions are numbered in the PDF, so the highest number found is
+    the paper's size, and each lower number with no question is missing. A question bank may start
+    anywhere ("Q101-200"), so its range starts at its lowest number. With nothing extracted the
+    expected size is kept and every question counts as missing.
+    """
+    nums = {n for n in question_numbers if isinstance(n, int) and n > 0}
+    is_bank = bool(getattr(exam_obj, "is_mixed_bank", False))
+    if nums:
+        low = min(nums) if is_bank else 1
+        high = max(nums)
+        missing = [n for n in range(low, high + 1) if n not in nums]
+        exam_obj.total_questions = high - low + 1
+        if getattr(exam_obj, "marks_per_question", None):
+            exam_obj.total_marks = round(exam_obj.total_questions * float(exam_obj.marks_per_question), 2)
+    else:
+        missing = [] if is_bank else list(range(1, (exam_obj.total_questions or 0) + 1))
+    exam_obj.extracted_questions_count = len(nums)
+    exam_obj.missing_questions_count = len(missing)
+    exam_obj.missing_question_numbers_json = missing
+
+
 class BatchQuestionRegistrar:
     """
     Handles chunked DB batch insertion for questions, options, assets, and initial metadata.
@@ -503,12 +528,7 @@ class BatchQuestionRegistrar:
                     all_qs_res = await session.exec(
                         select(Question.question_number_in_paper).where(Question.exam_id == exam_id)
                     )
-                    extracted_numbers = set(all_qs_res.all())
-                    tot_exp = exam_obj.total_questions or 100
-                    missing_nums = [num for num in range(1, tot_exp + 1) if num not in extracted_numbers]
-                    exam_obj.extracted_questions_count = len(extracted_numbers)
-                    exam_obj.missing_questions_count = len(missing_nums)
-                    exam_obj.missing_question_numbers_json = missing_nums
+                    reconcile_exam_question_counts(exam_obj, all_qs_res.all())
                     session.add(exam_obj)
 
                     from sqlmodel import col, func
@@ -1080,18 +1100,7 @@ class BatchQuestionRegistrar:
                     all_qs_res = await session.exec(
                         select(Question.question_number_in_paper).where(Question.exam_id == exam_id)
                     )
-                    extracted_numbers = set(all_qs_res.all())
-                    if getattr(exam_obj, "is_mixed_bank", False) and extracted_numbers:
-                        # A bank has no fixed size and may start anywhere ("Q101-200"): only gaps count
-                        low, high = min(extracted_numbers), max(extracted_numbers)
-                        missing_nums = [num for num in range(low, high + 1) if num not in extracted_numbers]
-                        exam_obj.total_questions = len(extracted_numbers) + len(missing_nums)
-                    else:
-                        tot_exp = exam_obj.total_questions or len(records)
-                        missing_nums = [num for num in range(1, tot_exp + 1) if num not in extracted_numbers]
-                    exam_obj.extracted_questions_count = len(extracted_numbers)
-                    exam_obj.missing_questions_count = len(missing_nums)
-                    exam_obj.missing_question_numbers_json = missing_nums
+                    reconcile_exam_question_counts(exam_obj, all_qs_res.all())
                     session.add(exam_obj)
                     await session.commit()
 

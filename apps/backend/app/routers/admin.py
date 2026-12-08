@@ -465,7 +465,8 @@ async def _compute_exam_pipeline_statuses(session: AsyncSession) -> list:
         pend_count = q_info["pend"]
         rej_count = q_info["rej"]
 
-        total_exp = exam.total_questions or 100
+        # The paper's size is set from its PDF after extraction; it can never be below what was found
+        total_exp = max(exam.total_questions or 0, q_count) or 100
 
         # Exact and bounded key count
         raw_key_count = key_map.get(exam.id, 0)
