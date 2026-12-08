@@ -37,6 +37,7 @@ from app.pipeline.regex_question_parser import QuestionRecord
 from app.pipeline.patterns import extract_option_analysis_from_text, clean_correct_option_text
 from app.pipeline.state import PageExtractionPayload
 from app.storage.base import BaseStorageProvider
+from app.utils.question_type import clean_question_type
 
 logger = setup_logger("BatchProcessor")
 
@@ -1011,7 +1012,8 @@ class BatchQuestionRegistrar:
                             # QuestionMetadata baseline & cognitive_skill tag
                             meta_stmt = select(QuestionMetadata).where(QuestionMetadata.question_id == question_id)
                             q_meta = (await session.exec(meta_stmt)).first()
-                            cog_skill = rec.type_raw or "Conceptual Reasoning"
+                            # Only a real `Type:` tag from the PDF; no tag means no type
+                            cog_skill = clean_question_type(rec.type_raw)
                             if not q_meta:
                                 q_meta = QuestionMetadata(
                                     question_id=question_id,
@@ -1023,8 +1025,9 @@ class BatchQuestionRegistrar:
                                     irt_pseudo_guessing_c=0.25,
                                 )
                                 session.add(q_meta)
-                            elif rec.type_raw:
-                                q_meta.cognitive_skill = rec.type_raw
+                            elif cog_skill or clean_question_type(q_meta.cognitive_skill) is None:
+                                # New tag wins; an old placeholder is cleared on re-extraction
+                                q_meta.cognitive_skill = cog_skill
                                 session.add(q_meta)
 
                             # Human Review Task

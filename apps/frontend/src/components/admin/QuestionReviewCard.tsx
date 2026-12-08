@@ -12,6 +12,7 @@ import {
   FolderTree,
 } from 'lucide-react';
 import { AdminQuestionPublicationCard, AdminQuestionPublicationData } from './AdminQuestionPublicationCard';
+import { resolveQuestionType } from '../../utils/questionType';
 
 export interface QuestionReviewOption {
   option_id?: string | number;
@@ -267,6 +268,11 @@ function TextChipList({
 }
 
 export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, onCancelEdit, onSave }: QuestionReviewCardProps) {
+  const displayType = resolveQuestionType(
+    question.question_type_tag,
+    question.cognitive_skill,
+    (question as any).metadata?.cognitive_skill,
+  );
   const [questionText, setQuestionText] = useState('');
   const [passageText, setPassageText] = useState('');
   const [showPassage, setShowPassage] = useState(false);
@@ -297,10 +303,11 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
     setSubtopicName(question.subtopic_name || '');
     setDifficulty(question.difficulty || 'MEDIUM');
     const initialType =
-      question.question_type_tag ||
-      question.cognitive_skill ||
-      (question as any).metadata?.cognitive_skill ||
-      '';
+      resolveQuestionType(
+        question.question_type_tag,
+        question.cognitive_skill,
+        (question as any).metadata?.cognitive_skill,
+      ) || '';
     setQuestionTypeTag(initialType);
     setMarks(question.marks ?? 2.0);
     setNegativeMarks(question.negative_marks ?? 0.66);
@@ -375,11 +382,11 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
             {[question.subject_name, question.topic_name, question.subtopic_name].filter(Boolean).join(' › ')}
             {'  ·  '}
             <strong>{question.difficulty}</strong>
-            {(question.question_type_tag || question.cognitive_skill || (question as any).metadata?.cognitive_skill) && (
+            {displayType && (
               <>
                 {'  ·  '}
                 <span style={{ color: '#1D4ED8', fontWeight: 600 }}>
-                  {question.question_type_tag || question.cognitive_skill || (question as any).metadata?.cognitive_skill}
+                  {displayType}
                 </span>
               </>
             )}

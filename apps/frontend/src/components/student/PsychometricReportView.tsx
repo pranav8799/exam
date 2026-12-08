@@ -61,6 +61,7 @@ import {
   Legend,
 } from 'recharts';
 import { formatEnum } from '../../utils/formatEnum';
+import { resolveQuestionType } from '../../utils/questionType';
 import { SimilarQuestionsSection } from '../exam/SimilarQuestionsSection';
 import { ReportSummary, LockedSummary } from './ReportSummary';
 import { PaperAnalysisSection } from './PaperAnalysisSection';
@@ -2412,11 +2413,7 @@ export function PsychometricReportView({
                     // Chosen and correct option labels
                     const userOptLabel = q.user_selected_option || q.user_selected_label || 'Unattempted';
                     const correctOptLabel = q.correct_option || q.correct_option_label || 'A';
-                    const qTypeTag =
-                      q.question_type_tag ||
-                      (q.cognitive_skill && !['conceptual reasoning', 'none', ''].includes(String(q.cognitive_skill).toLowerCase())
-                        ? q.cognitive_skill
-                        : null);
+                    const qTypeTag = resolveQuestionType(q.question_type_tag, q.cognitive_skill);
 
                     const cardBorderColor = state.isCorr
                       ? '#3A8B53'

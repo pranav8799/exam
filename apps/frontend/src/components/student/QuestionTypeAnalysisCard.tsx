@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolveQuestionType } from '../../utils/questionType';
 
 export interface QuestionTypeRow {
   question_type: string;
@@ -27,16 +28,8 @@ const TYPE_PALETTE = [
 export function computeQuestionTypeBreakdown(questions: any[]): QuestionTypeRow[] {
   const groups: Record<string, any[]> = {};
   for (const q of questions) {
-    const qType = q.question_type_tag || q.cognitive_skill;
-    if (
-      !qType ||
-      ['conceptual reasoning', 'extraction stage initialized', 'none', ''].includes(
-        String(qType).trim().toLowerCase()
-      )
-    ) {
-      continue;
-    }
-    const clean = String(qType).trim();
+    const clean = resolveQuestionType(q.question_type_tag, q.cognitive_skill);
+    if (!clean) continue;
     if (!groups[clean]) groups[clean] = [];
     groups[clean].push(q);
   }

@@ -36,6 +36,7 @@ from app.storage.factory import get_storage_provider
 from app.db.session import managed_async_session
 from app.config.logger import setup_logger
 from app.services.scoring import question_marks
+from app.utils.question_type import clean_question_type
 
 logger = setup_logger("PostSubmissionPipeline")
 
@@ -607,15 +608,15 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
         sol_diff = sol_data.get("difficulty") if sol_data else None
 
         raw_q_type = (
-            (q_model.knowledge_tags_raw.get("question_type") if (q_model and q_model.knowledge_tags_raw and isinstance(q_model.knowledge_tags_raw, dict)) else None)
-            or (sol_data.get("question_type_tag") if sol_data else None)
-            or (sol_data.get("question_type") if (sol_data and str(sol_data.get("question_type")).strip() not in ("MCQ_SINGLE", "MCQ_MULTIPLE")) else None)
-            or (sol_data.get("cognitive_skill") if (sol_data and str(sol_data.get("cognitive_skill")).strip().lower() not in ("extraction stage initialized", "conceptual reasoning")) else None)
-            or (qm_record.cognitive_skill if qm_record and qm_record.cognitive_skill and str(qm_record.cognitive_skill).strip().lower() not in ("extraction stage initialized", "conceptual reasoning") else None)
+            clean_question_type(q_model.knowledge_tags_raw.get("question_type") if (q_model and isinstance(q_model.knowledge_tags_raw, dict)) else None)
+            or clean_question_type(sol_data.get("question_type_tag") if sol_data else None)
+            or (clean_question_type(sol_data.get("question_type")) if (sol_data and str(sol_data.get("question_type")).strip() not in ("MCQ_SINGLE", "MCQ_MULTIPLE")) else None)
+            or clean_question_type(sol_cognitive)
+            or clean_question_type(qm_record.cognitive_skill if qm_record else None)
         )
 
         blooms_val = sol_blooms or ((qm_record.blooms_level.value if hasattr(qm_record.blooms_level, "value") else str(qm_record.blooms_level)) if (qm_record and qm_record.blooms_level) else "ANALYZE")
-        cognitive_skill = raw_q_type or (sol_cognitive if (sol_cognitive and str(sol_cognitive).strip().lower() not in ("extraction stage initialized", "conceptual reasoning")) else None) or (qm_record.cognitive_skill if (qm_record and qm_record.cognitive_skill) else "Conceptual Reasoning")
+        cognitive_skill = raw_q_type
 
         if sol_irt:
             irt_params = {

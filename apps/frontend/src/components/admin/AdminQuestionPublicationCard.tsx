@@ -2,6 +2,7 @@ import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { stripRepeatedOptionLabel } from '../../utils/optionText';
+import { resolveQuestionType } from '../../utils/questionType';
 import { QuestionAssetImages, type QuestionAsset } from '../common/QuestionAssetImages';
 
 export interface AdminQuestionOption {
@@ -200,11 +201,11 @@ export function AdminQuestionPublicationCard({
   const formattedDiff = rawDiff.charAt(0).toUpperCase() + rawDiff.slice(1).toLowerCase();
 
   // Question type resolution
-  const qType =
-    question.question_type_tag ||
-    question.cognitive_skill ||
-    (question as any).metadata?.cognitive_skill ||
-    null;
+  const qType = resolveQuestionType(
+    question.question_type_tag,
+    question.cognitive_skill,
+    (question as any).metadata?.cognitive_skill,
+  );
 
   // Find correct option
   const correctOption = question.options.find((opt) => opt.is_correct);
