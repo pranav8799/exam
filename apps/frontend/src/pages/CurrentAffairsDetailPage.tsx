@@ -4,7 +4,8 @@ import { StudentLayout } from '../components/student/StudentLayout';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Ico } from '../components/common/Icons';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Bookmark } from 'lucide-react';
+import { addCurrentAffairBookmark, fetchCurrentAffairBookmarks, removeCurrentAffairBookmark } from '../services/currentAffairsService';
 
 export function CurrentAffairsDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -12,6 +13,30 @@ export function CurrentAffairsDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    fetchCurrentAffairBookmarks()
+      .then((list) => setSaved(list.some((a) => String(a.id) === String(id))))
+      .catch(() => {});
+  }, [id]);
+
+  const toggleSave = async () => {
+    if (!id || saving) return;
+    const was = saved;
+    setSaving(true);
+    setSaved(!was);
+    try {
+      if (was) await removeCurrentAffairBookmark(Number(id));
+      else await addCurrentAffairBookmark(Number(id));
+    } catch {
+      setSaved(was);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     const fetchAffair = async () => {
@@ -64,10 +89,10 @@ export function CurrentAffairsDetailPage() {
             <p style={{ color: 'var(--text-secondary)' }}>{error || 'Article not found.'}</p>
           </div>
         ) : (
-          <div style={{ backgroundColor: 'var(--bg-card)', padding: 32, borderRadius: 12, boxShadow: 'var(--shadow-color-base)', border: '1px solid var(--border-default)' }}>
-            <h1 style={{ margin: '0 0 16px 0', fontSize: 28, color: 'var(--text-primary)', lineHeight: 1.3 }}>{affair.title}</h1>
+          <div style={{ backgroundColor: 'var(--bg-card)', padding: 'clamp(18px, 4vw, 32px)', borderRadius: 12, boxShadow: 'var(--shadow-color-base)', border: '1px solid var(--border-default)' }}>
+            <h1 style={{ margin: '0 0 16px 0', fontSize: 'clamp(22px, 4vw, 28px)', color: 'var(--text-primary)', lineHeight: 1.3 }}>{affair.title}</h1>
             
-            <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 32, paddingBottom: 24, borderBottom: '1px solid var(--border-default)' }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 32, paddingBottom: 24, borderBottom: '1px solid var(--border-default)' }}>
               <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                 {new Date(affair.date).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
               </span>
@@ -76,6 +101,20 @@ export function CurrentAffairsDetailPage() {
                   {affair.topic} {affair.subtopic && ` • ${affair.subtopic}`}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={toggleSave}
+                disabled={saving}
+                aria-pressed={saved}
+                aria-label={saved ? 'Remove bookmark' : 'Bookmark this article'}
+                style={{
+                  marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 8,
+                  border: `1px solid ${saved ? '#c9a227' : 'var(--border-default)'}`, background: saved ? '#fbf6e3' : 'var(--bg-card)',
+                  color: saved ? '#8a6d0a' : 'var(--text-secondary)', fontSize: 13, fontWeight: 700, cursor: saving ? 'wait' : 'pointer',
+                }}
+              >
+                <Bookmark size={15} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save'}
+              </button>
             </div>
             
             <div className="markdown-content" style={{ fontSize: 16, lineHeight: 1.8, color: 'var(--text-primary)', marginBottom: 40 }}>
