@@ -67,7 +67,6 @@ import { ReportSummary, LockedSummary } from './ReportSummary';
 import { PaperAnalysisSection } from './PaperAnalysisSection';
 import { MistakeNotebook } from './MistakeNotebook';
 import { FilterMultiSelect } from '../common/FilterMultiSelect';
-import { cleanOptionAnalysisText } from '../exam/QuestionSolutionMarkdownCard';
 
 interface PsychometricReportViewProps {
   report: PsychometricReport;
@@ -2738,30 +2737,6 @@ export function PsychometricReportView({
                                     opt.is_correct ||
                                     correctOptLabel === optLabel;
 
-                                  // Lookup distractor analysis for this option
-                                  const distScores = q.distractor_scores || q.distractor_analysis || {};
-                                  let optDistAnalysis: string | null = null;
-                                  if (distScores && typeof distScores === 'object') {
-                                    if (opt.option_id && distScores[opt.option_id]) {
-                                      const entry = distScores[opt.option_id];
-                                      optDistAnalysis = typeof entry === 'string' ? entry : (entry.distractor_analysis || entry.distractor_analysis_translations?.ENGLISH || null);
-                                    }
-                                    if (!optDistAnalysis) {
-                                      const cleanOptLabel = String(optLabel).toLowerCase().replace(/[^a-z0-9]/g, '');
-                                      for (const [k, v] of Object.entries(distScores)) {
-                                        const cleanK = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
-                                        let vLabel = '';
-                                        if (typeof v === 'object' && v !== null) {
-                                          vLabel = String((v as any).label || (v as any).option_label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                                        }
-                                        if (cleanK === cleanOptLabel || vLabel === cleanOptLabel) {
-                                          optDistAnalysis = typeof v === 'string' ? v : ((v as any).distractor_analysis || (v as any).distractor_analysis_translations?.ENGLISH || null);
-                                          if (optDistAnalysis) break;
-                                        }
-                                      }
-                                    }
-                                  }
-
                                   let optBorder = isDark ? 'rgba(255,255,255,0.06)' : 'var(--border-color)';
                                   let optBg = isDark ? 'rgba(255,255,255,0.02)' : 'var(--bg-subtle)';
                                   if (isSelected && isOptCorrect) {
@@ -2864,166 +2839,11 @@ export function PsychometricReportView({
                                           )}
                                         </div>
                                       </div>
-
-                                      {/* Per-Option Distractor Analysis */}
-                                      {optDistAnalysis && (
-                                        <div
-                                          style={{
-                                            marginTop: 4,
-                                            paddingLeft: 24,
-                                            fontSize: 12.5,
-                                            lineHeight: 1.45,
-                                            color: isOptCorrect
-                                              ? (isDark ? '#86efac' : '#166534')
-                                              : isSelected
-                                                ? (isDark ? 'var(--primary-red-border)' : '#991b1b')
-                                                : 'var(--text-muted)',
-                                            borderLeft: `2px solid ${isOptCorrect ? '#3A8B53' : isSelected ? 'var(--primary-red)' : (isDark ? 'var(--text-secondary)' : 'var(--border-color)')}`,
-                                          }}
-                                        >
-                                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                            {cleanOptionAnalysisText(optDistAnalysis, isOptCorrect, optLabel)}
-                                          </ReactMarkdown>
-                                        </div>
-                                      )}
                                     </div>
                                   );
                                 })}
                               </div>
                             )}
-
-                            {/* Option Chosen Feedback & Distractor Explanation Box */}
-                            {(() => {
-                              const distScores = q.distractor_scores || q.distractor_analysis || {};
-                              let chosenFeedback: string | null = null;
-                              if (distScores && typeof distScores === 'object') {
-                                if (q.selected_option_id && distScores[q.selected_option_id]) {
-                                  const entry = distScores[q.selected_option_id];
-                                  chosenFeedback = typeof entry === 'string' ? entry : (entry.distractor_analysis || entry.distractor_analysis_translations?.ENGLISH || null);
-                                }
-                                if (!chosenFeedback && userOptLabel && userOptLabel !== 'Unattempted') {
-                                  const cleanUserLbl = String(userOptLabel).toLowerCase().replace(/[^a-z0-9]/g, '');
-                                  for (const [k, v] of Object.entries(distScores)) {
-                                    const cleanK = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
-                                    let vLabel = '';
-                                    if (typeof v === 'object' && v !== null) {
-                                      vLabel = String((v as any).label || (v as any).option_label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                                    }
-                                    if (cleanK === cleanUserLbl || vLabel === cleanUserLbl) {
-                                      chosenFeedback = typeof v === 'string' ? v : ((v as any).distractor_analysis || (v as any).distractor_analysis_translations?.ENGLISH || null);
-                                      if (chosenFeedback) break;
-                                    }
-                                  }
-                                }
-                              }
-
-                              if (chosenFeedback) {
-                                chosenFeedback = cleanOptionAnalysisText(chosenFeedback, Boolean(q.is_correct), userOptLabel);
-                              }
-
-                              const optionsList = q.options || [];
-
-                              return (
-                                <div
-                                  style={{
-                                    padding: 16,
-                                    borderRadius: 'var(--radius)',
-                                    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.08)' : '#fffbeb',
-                                    border: '1px solid rgba(245, 158, 11, 0.25)',
-                                    fontSize: 13,
-                                    lineHeight: 1.5,
-                                  }}
-                                >
-                                  <div
-                                    style={{
-                                      fontWeight: 700,
-                                      color: '#d97706',
-                                      marginBottom: 8,
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: 6,
-                                    }}
-                                  >
-                                    <Lightbulb size={18} />
-                                    <span>
-                                      {state.isUnatt
-                                        ? 'Unattempted Question — Full Option Distractor & Trap Analysis:'
-                                        : `Option (${userOptLabel}) Selected — Diagnostic Feedback:`}
-                                    </span>
-                                  </div>
-
-                                  <div style={{ color: isDark ? 'var(--border-color)' : '#451a03', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                    <div>
-                                      <strong>Trap / Choice Classification:</strong>{' '}
-                                      <span style={{ color: '#d97706', fontWeight: 600 }}>
-                                        {q.closeness_classification || 'Standard Conceptual Distractor'}
-                                      </span>
-                                    </div>
-
-                                    {state.isUnatt ? (
-                                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
-                                        <div style={{ fontSize: 12.5, color: isDark ? 'var(--border-color)' : '#78350f' }}>
-                                          You left this question unattempted. Below is why each incorrect option is a distractor trap and why Option ({correctOptLabel}) is correct:
-                                        </div>
-                                        {optionsList.map((opt: any, optIdx: number) => {
-                                          const optLabel = opt.option_label || String.fromCharCode(65 + optIdx);
-                                          const isCorrectOpt = opt.is_correct || correctOptLabel === optLabel;
-
-                                          let optDistText: string | null = null;
-                                          if (distScores && typeof distScores === 'object') {
-                                            const entry = distScores[opt.option_id] || distScores[optLabel] || distScores[optLabel.toLowerCase()];
-                                            if (entry) {
-                                              optDistText = typeof entry === 'string' ? entry : (entry.distractor_analysis || entry.explanation || null);
-                                            }
-                                          }
-
-                                          return (
-                                            <div
-                                              key={opt.option_id || optIdx}
-                                              style={{
-                                                padding: '8px 12px',
-                                                borderRadius: 'var(--radius)',
-                                                backgroundColor: isCorrectOpt
-                                                  ? (isDark ? 'rgba(16,185,129,0.1)' : '#f0fdf4')
-                                                  : (isDark ? 'rgba(255,255,255,0.03)' : '#fef2f2'),
-                                                border: `1px solid ${isCorrectOpt ? '#3A8B53' : (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(var(--primary-red-rgb), 0.2)')}`,
-                                              }}
-                                            >
-                                              <div style={{ fontWeight: 700, fontSize: 12.5, color: isCorrectOpt ? '#3A8B53' : 'var(--primary-red)', marginBottom: 2 }}>
-                                                Option {optLabel}: {isCorrectOpt ? '🟢 Correct Answer' : '🔴 Incorrect Distractor Trap'}
-                                              </div>
-                                              <div style={{ fontSize: 12, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                                                {optDistText ? (
-                                                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{optDistText}</ReactMarkdown>
-                                                ) : isCorrectOpt ? (
-                                                  `Option (${optLabel}) is the uniquely correct statement based on core concepts.`
-                                                ) : (
-                                                  `Option (${optLabel}) is a plausible distractor designed to test precise factual understanding.`
-                                                )}
-                                              </div>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    ) : chosenFeedback ? (
-                                      <div style={{ marginTop: 2 }}>
-                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                          {chosenFeedback}
-                                        </ReactMarkdown>
-                                      </div>
-                                    ) : state.isInc ? (
-                                      <div>
-                                        Option ({userOptLabel}) was selected because it represents a common distractor trap. Option ({correctOptLabel}) is the correct choice.
-                                      </div>
-                                    ) : (
-                                      <div>
-                                        You successfully identified Option ({correctOptLabel}) as correct and avoided the deceptive distractor traps in this question.
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })()}
 
                             {/* Comprehensive Solution Breakdown */}
                             {expl && (

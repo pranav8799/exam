@@ -121,40 +121,6 @@ function parseSolutionBullets(solutionText?: string | null): string[] {
   return bullets.length > 0 ? bullets : [solutionText.trim()];
 }
 
-/**
- * Parses distractor analysis string into tempting and true components.
- */
-function parseDistractorText(opt: AdminQuestionOption): { whyTempting: string; whatsTrue: string; rawText: string } {
-  const directWhy = (opt.why_tempting || '').trim();
-  const directTrue = (opt.whats_actually_true || '').trim();
-  if (directWhy || directTrue) {
-    return { whyTempting: directWhy, whatsTrue: directTrue, rawText: '' };
-  }
-
-  const raw = (opt.distractor_analysis || '').trim();
-  if (!raw) {
-    return { whyTempting: '', whatsTrue: '', rawText: '' };
-  }
-
-  // Check for "Why it seems tempting ... What's actually true ..." patterns
-  const match = raw.match(
-    /(?:Why\s+it\s+seems\s+tempting|Why\s+tempting)\s*[-–—:]\s*(.*?)(?=(?:What(?:'s|\s+is)\s+actually\s+true|What\s+is\s+true|Actually\s+true)\s*[-–—:]|$)/is
-  );
-  const matchTrue = raw.match(
-    /(?:What(?:'s|\s+is)\s+actually\s+true|What\s+is\s+true|Actually\s+true)\s*[-–—:]\s*(.*)$/is
-  );
-
-  if (match && matchTrue) {
-    return {
-      whyTempting: match[1].trim(),
-      whatsTrue: matchTrue[1].trim(),
-      rawText: '',
-    };
-  }
-
-  return { whyTempting: '', whatsTrue: '', rawText: raw };
-}
-
 // Match-the-list / data tables extracted into the question text
 const stemTableCellStyle: React.CSSProperties = {
   border: '1px solid var(--border-color, #CBD5E1)',
@@ -209,15 +175,9 @@ export function AdminQuestionPublicationCard({
 
   // Find correct option
   const correctOption = question.options.find((opt) => opt.is_correct);
-  const incorrectOptions = question.options.filter((opt) => !opt.is_correct);
 
   // Solution bullets
   const solutionBullets = parseSolutionBullets(question.explanation?.detailed_solution);
-
-  // Combined reasoning written as one block via the Reverse Logic Box editor.
-  // Falls back to the per-option distractor breakdown below when a question
-  // hasn't been re-saved through it yet.
-  const combinedReverseLogic = (question.explanation?.reverse_logic || '').trim();
 
   return (
     <div
@@ -410,111 +370,6 @@ export function AdminQuestionPublicationCard({
         )}
       </div>
 
-      {/* 7. REVERSE LOGIC BOX (Light Blue Callout Box) */}
-      <div
-        style={{
-          backgroundColor: '#EEF2FF',
-          border: '1px solid #C7D2FE',
-          padding: '18px 22px',
-          borderRadius: 'var(--radius)',
-        }}
-      >
-        <div
-          style={{
-            fontSize: '14.5px',
-            fontWeight: 700,
-            color: 'var(--accent-primary)',
-            marginBottom: '14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>■</span>
-          <span>Reverse Logic Box — Why the other options are wrong</span>
-        </div>
-
-        {combinedReverseLogic ? (
-          <div
-            className="prose prose-slate max-w-none"
-            style={{ fontSize: '13.5px', lineHeight: 1.65, color: '#1E293B' }}
-          >
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{combinedReverseLogic}</ReactMarkdown>
-          </div>
-        ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {incorrectOptions.map((opt) => {
-            const parsed = parseDistractorText(opt);
-            const hasReasoning = Boolean(parsed.whyTempting || parsed.whatsTrue || parsed.rawText);
-
-            return (
-              <div
-                key={opt.option_label}
-                style={{
-                  fontSize: '13.5px',
-                  lineHeight: 1.65,
-                  color: '#1E293B',
-                }}
-              >
-                <span style={{ fontWeight: 700, color: 'var(--deep-navy)' }}>
-                  Option ({formatOptionKey(opt.option_label)}):{' '}
-                </span>
-
-                {parsed.whyTempting || parsed.whatsTrue ? (
-                  <>
-                    {parsed.whyTempting && (
-                      <>
-                        <span style={{ fontStyle: 'italic', color: '#1E293B' }}>Why it seems tempting</span>
-                        {' — '}
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            p: ({ node, ...props }) => <span {...props} />,
-                            strong: ({ node, ...props }) => <strong style={{ fontWeight: 700, color: 'var(--deep-navy)' }} {...props} />,
-                          }}
-                        >
-                          {parsed.whyTempting}
-                        </ReactMarkdown>
-                        {parsed.whatsTrue ? ' ' : ''}
-                      </>
-                    )}
-                    {parsed.whatsTrue && (
-                      <>
-                        <span style={{ fontStyle: 'italic', color: '#1E293B' }}>What&apos;s actually true</span>
-                        {' — '}
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            p: ({ node, ...props }) => <span {...props} />,
-                            strong: ({ node, ...props }) => <strong style={{ fontWeight: 700, color: 'var(--deep-navy)' }} {...props} />,
-                          }}
-                        >
-                          {parsed.whatsTrue}
-                        </ReactMarkdown>
-                      </>
-                    )}
-                  </>
-                ) : parsed.rawText ? (
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      p: ({ node, ...props }) => <span {...props} />,
-                      strong: ({ node, ...props }) => <strong style={{ fontWeight: 700, color: 'var(--deep-navy)' }} {...props} />,
-                    }}
-                  >
-                    {parsed.rawText}
-                  </ReactMarkdown>
-                ) : (
-                  <span style={{ fontStyle: 'italic', color: 'var(--text-disabled)' }}>
-                    No distractor analysis specified for this option. Click &apos;Edit Question&apos; to add one.
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        )}
-      </div>
     </div>
   );
 }
