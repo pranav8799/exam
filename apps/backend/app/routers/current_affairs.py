@@ -5,7 +5,7 @@ from app.db.session import AsyncSession, get_async_session
 from app.core.deps import get_current_user, require_roles, require_admin_section
 from app.db.models.enums import UserRole
 from app.db.models.user import User
-from app.db.models.current_affairs import CurrentAffair
+from app.db.models.current_affairs import CurrentAffair, CurrentAffairBookmark
 from pydantic import BaseModel, ConfigDict
 import datetime as dt
 from datetime import datetime, timezone
@@ -59,6 +59,68 @@ async def list_current_affairs(
     stmt = select(CurrentAffair).where(CurrentAffair.is_published == True).order_by(desc(CurrentAffair.date))
     result = await session.exec(stmt)
     return result.all()
+
+class CurrentAffairBookmarkRead(CurrentAffairRead):
+    bookmarked_at: datetime
+
+
+@router.get("/bookmarks", response_model=List[CurrentAffairBookmarkRead])
+async def list_current_affair_bookmarks(
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The signed-in student's saved articles, most recently saved first (unpublished ones are left out)."""
+    stmt = (
+        select(CurrentAffair, CurrentAffairBookmark.created_at)
+        .join(CurrentAffairBookmark, CurrentAffairBookmark.current_affair_id == CurrentAffair.id)
+        .where(CurrentAffairBookmark.user_id == current_user.id, CurrentAffair.is_published == True)
+        .order_by(desc(CurrentAffairBookmark.created_at))
+    )
+    rows = (await session.exec(stmt)).all()
+    return [
+        CurrentAffairBookmarkRead(**CurrentAffairRead.model_validate(a, from_attributes=True).model_dump(), bookmarked_at=saved_at)
+        for a, saved_at in rows
+    ]
+
+
+@router.post("/{id}/bookmark", response_model=dict)
+async def add_current_affair_bookmark(
+    id: int,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    affair = await session.get(CurrentAffair, id)
+    if not affair or not affair.is_published:
+        raise HTTPException(status_code=404, detail="Current affair not found")
+    existing = (await session.exec(
+        select(CurrentAffairBookmark).where(
+            CurrentAffairBookmark.user_id == current_user.id,
+            CurrentAffairBookmark.current_affair_id == id,
+        )
+    )).first()
+    if not existing:
+        session.add(CurrentAffairBookmark(user_id=current_user.id, current_affair_id=id))
+        await session.commit()
+    return {"bookmarked": True}
+
+
+@router.delete("/{id}/bookmark", response_model=dict)
+async def remove_current_affair_bookmark(
+    id: int,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    existing = (await session.exec(
+        select(CurrentAffairBookmark).where(
+            CurrentAffairBookmark.user_id == current_user.id,
+            CurrentAffairBookmark.current_affair_id == id,
+        )
+    )).first()
+    if existing:
+        await session.delete(existing)
+        await session.commit()
+    return {"bookmarked": False}
+
 
 @router.get("/{id}", response_model=CurrentAffairRead)
 async def get_current_affair(

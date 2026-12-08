@@ -182,7 +182,7 @@ __all__ = [
 ]
 
 from app.db.models.testimonial import Testimonial, TestimonialStatus
-from app.db.models.current_affairs import CurrentAffair
+from app.db.models.current_affairs import CurrentAffair, CurrentAffairBookmark
 from app.db.models.teacher import RedemptionRequest
 from app.db.models.enums import RedemptionStatus
 from app.db.models.challenge import (
@@ -209,7 +209,7 @@ __all__.extend([
     "ChallengeResponse",
 ])
 
-__all__.extend(["ExamType", "Testimonial", "TestimonialStatus", "CurrentAffair", "RedemptionRequest", "RedemptionStatus"])
+__all__.extend(["ExamType", "Testimonial", "TestimonialStatus", "CurrentAffair", "CurrentAffairBookmark", "RedemptionRequest", "RedemptionStatus"])
 
 from app.db.models.site_settings import SiteSettings
 

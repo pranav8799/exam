@@ -2,8 +2,14 @@ import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { StudentLayout } from '../components/student/StudentLayout';
 import { listBookmarks, removeBookmark, getBookmarkSolution, BookmarkItem } from '../services/bookmarkService';
 import { formatEnum } from '../utils/formatEnum';
-import { Search, Bookmark, Trash2, Filter, AlertCircle, RefreshCw, ChevronDown, ChevronLeft, ChevronRight, CheckCircle2, PlayCircle } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Search, Bookmark, Trash2, Filter, AlertCircle, RefreshCw, ChevronDown, ChevronLeft, ChevronRight, CheckCircle2, PlayCircle, Newspaper, FileQuestion } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  fetchCurrentAffairBookmarks,
+  removeCurrentAffairBookmark,
+  articleSummary,
+  SavedCurrentAffair,
+} from '../services/currentAffairsService';
 import {
   QuestionSolutionMarkdownCard,
   QuestionSolutionData,
@@ -381,8 +387,192 @@ const pageBtnStyle = (disabled: boolean): React.CSSProperties => ({
   opacity: disabled ? 0.6 : 1,
 });
 
+type BookmarkTab = 'questions' | 'current-affairs';
+
+function formatCaDate(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** The current affairs articles the student saved, newest saved first. */
+function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolean; onCountChange: (n: number) => void }) {
+  const navigate = useNavigate();
+  const [items, setItems] = useState<SavedCurrentAffair[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetchCurrentAffairBookmarks()
+      .then((rows) => {
+        if (cancelled) return;
+        setItems(rows);
+        onCountChange(rows.length);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Could not load your saved current affairs. Please try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey, onCountChange]);
+
+  const remove = async (id: number) => {
+    const before = items;
+    setRemovingId(id);
+    const next = items.filter((i) => i.id !== id);
+    setItems(next);
+    onCountChange(next.length);
+    try {
+      await removeCurrentAffairBookmark(id);
+    } catch {
+      setItems(before);
+      onCountChange(before.length);
+      alert('Could not remove this article. Please try again.');
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? items.filter((i) => `${i.title} ${i.topic ?? ''} ${i.subtopic ?? ''} ${i.content}`.toLowerCase().includes(q))
+    : items;
+
+  if (loading && items.length === 0) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <BookmarkSkeleton />
+        <BookmarkSkeleton />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {error && (
+        <div style={ERROR_ALERT_STYLE}>
+          <AlertCircle size={18} />
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            style={{ marginLeft: 'auto', background: 'none', border: 0, color: 'inherit', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {items.length === 0 && !error ? (
+        <div style={EMPTY_CONTAINER_STYLE}>
+          <Newspaper size={40} color="var(--text-disabled)" style={{ marginBottom: 12, opacity: 0.7 }} />
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: '#1E293B', margin: '0 0 6px 0' }}>No saved current affairs yet</h3>
+          <p style={{ fontSize: 14, margin: '0 0 14px', color: 'var(--text-muted)' }}>
+            Tap <strong>Save</strong> on any article in Current Affairs and it will show up here for revision.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/learn/current-affairs')}
+            style={{ background: 'var(--primary-red)', color: '#fff', border: 0, borderRadius: 8, padding: '10px 16px', fontWeight: 700, fontSize: 13, cursor: 'pointer', minHeight: 44 }}
+          >
+            Open Current Affairs
+          </button>
+        </div>
+      ) : (
+        <>
+          {items.length > 0 && (
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginBottom: isMobile ? 16 : 20 }}>
+              <Search size={16} color="var(--text-disabled)" style={{ position: 'absolute', left: 12, pointerEvents: 'none' }} />
+              <input
+                type="text"
+                placeholder="Search saved articles..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                style={{
+                  width: '100%', padding: '10px 12px 10px 36px', minHeight: 44, borderRadius: 8, border: '1px solid #E2E8F0',
+                  fontSize: 14, outline: 'none', background: 'var(--bg-card)', color: '#1E293B', boxSizing: 'border-box',
+                }}
+              />
+            </div>
+          )}
+
+          {shown.length === 0 && items.length > 0 ? (
+            <div style={NO_MATCH_CONTAINER_STYLE}>No saved articles match your search.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {shown.map((a) => (
+                <article
+                  key={a.id}
+                  style={{
+                    background: 'var(--bg-card)', border: '1px solid var(--border-default)', borderLeft: '4px solid #C9A227',
+                    borderRadius: 10, padding: isMobile ? 14 : '16px 20px', boxShadow: 'var(--shadow-color-base)',
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
+                    <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{formatCaDate(a.date)}</span>
+                    {a.topic && (
+                      <span style={{ background: '#0E1A33', color: '#C9A227', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.topic}</span>
+                    )}
+                    {a.subtopic && (
+                      <span style={{ background: '#F0ECDE', color: '#10192E', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.subtopic}</span>
+                    )}
+                    <span style={{ color: 'var(--text-muted)' }}>Saved {formatCaDate(a.bookmarked_at.slice(0, 10))}</span>
+                  </div>
+                  <h3 style={{ fontFamily: "'Source Serif 4', Georgia, serif", fontSize: isMobile ? 16.5 : 18, fontWeight: 700, lineHeight: 1.3, margin: 0, color: 'var(--text-primary)' }}>
+                    {a.title}
+                  </h3>
+                  <p style={{ fontSize: 14, lineHeight: 1.6, color: 'var(--text-muted)', margin: '6px 0 0' }}>{articleSummary(a.content, 220)}</p>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/learn/current-affairs/${a.id}`)}
+                      style={{ background: '#0E1A33', color: '#C9A227', border: 0, borderRadius: 6, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 40 }}
+                    >
+                      Read article →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(a.id)}
+                      disabled={removingId === a.id}
+                      style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: '1px solid #FECACA',
+                        color: '#DC2626', borderRadius: 6, padding: '8px 12px', fontSize: 13, fontWeight: 600, minHeight: 40,
+                        cursor: removingId === a.id ? 'wait' : 'pointer', opacity: removingId === a.id ? 0.6 : 1,
+                      }}
+                    >
+                      <Trash2 size={14} /> Remove
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function BookmarksPage(): React.ReactElement {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: BookmarkTab = searchParams.get('tab') === 'current-affairs' ? 'current-affairs' : 'questions';
+  const setActiveTab = (next: BookmarkTab) => setSearchParams(next === 'questions' ? {} : { tab: next }, { replace: true });
+  const [caCount, setCaCount] = useState<number | null>(null);
+  useEffect(() => {
+    // Show the count on the tab before the student opens it.
+    fetchCurrentAffairBookmarks().then((rows) => setCaCount(rows.length)).catch(() => undefined);
+  }, []);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -557,7 +747,7 @@ export function BookmarksPage(): React.ReactElement {
   };
 
   return (
-    <StudentLayout pageTitle="Bookmarked Questions">
+    <StudentLayout pageTitle="Bookmarks">
       <div style={pageContainerStyle}>
         {/* Header Hero Banner */}
         <section style={{
@@ -572,10 +762,17 @@ export function BookmarksPage(): React.ReactElement {
               <Bookmark size={14} />
               <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase' }}>Revision Materials</span>
             </div>
-            <h1 style={{ fontSize: 28, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>Bookmarked Questions</h1>
-            <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: 0 }}>Review and practice questions you saved for later revision.</p>
+            <h1 style={{ fontSize: isMobile ? 22 : 28, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px 0' }}>
+              {activeTab === 'questions' ? 'Bookmarked Questions' : 'Saved Current Affairs'}
+            </h1>
+            <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: 0 }}>
+              {activeTab === 'questions'
+                ? 'Review and practice questions you saved for later revision.'
+                : 'Current affairs articles you saved for revision.'}
+            </p>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexDirection: isMobile ? 'column' : 'row' }}>
+          {activeTab === 'questions' && (
+          <div style={{ display: 'flex', gap: 8, flexDirection: isMobile ? 'column' : 'row', width: isMobile ? '100%' : 'auto' }}>
             {total > 0 && (
               <button
                 type="button"
@@ -596,7 +793,53 @@ export function BookmarksPage(): React.ReactElement {
               <span>Refresh</span>
             </button>
           </div>
+          )}
         </section>
+
+        {/* Questions / Current Affairs tabs */}
+        <div
+          role="tablist"
+          aria-label="Bookmark type"
+          style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-default)', marginBottom: isMobile ? 16 : 20, overflowX: 'auto' }}
+        >
+          {([
+            { id: 'questions' as const, label: 'Questions', icon: <FileQuestion size={15} />, count: total },
+            { id: 'current-affairs' as const, label: 'Current Affairs', icon: <Newspaper size={15} />, count: caCount },
+          ]).map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6, flex: 'none', background: 'none', border: 0,
+                  borderBottom: `3px solid ${selected ? 'var(--primary-red)' : 'transparent'}`, marginBottom: -1,
+                  padding: '10px 14px', minHeight: 44, fontSize: 14, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
+                  color: selected ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                {tab.icon}
+                {tab.label}
+                {tab.count !== null && (
+                  <span style={{
+                    fontSize: 11.5, fontWeight: 700, padding: '1px 8px', borderRadius: 999,
+                    background: selected ? 'var(--primary-red)' : 'var(--bg-subtle)', color: selected ? '#fff' : 'var(--text-muted)',
+                  }}>
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab === 'current-affairs' ? (
+          <SavedCurrentAffairsList isMobile={isMobile} onCountChange={setCaCount} />
+        ) : (
+        <>
 
         {/* Search and Filters */}
         {(total > 0 || hasFilters || searchQuery !== '') && (
@@ -727,6 +970,8 @@ export function BookmarksPage(): React.ReactElement {
               )}
             </nav>
           </>
+        )}
+        </>
         )}
       </div>
     </StudentLayout>
