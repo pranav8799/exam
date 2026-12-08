@@ -52,6 +52,7 @@ from app.repositories.question_repository import QuestionRepository
 from app.storage.factory import get_storage_provider
 from app.formatters.yaml_exporter import async_export_question_to_yaml_string
 from app.formatters.markdown_exporter import async_export_question_to_markdown
+from app.utils.question_type import clean_question_type, resolve_question_type
 
 
 class QuestionService:
@@ -762,7 +763,7 @@ class QuestionService:
                 self.session.add(new_expl)
 
         # Update Metadata and Question Type Tag
-        target_skill = payload.question_type_tag or payload.cognitive_skill
+        target_skill = clean_question_type(payload.question_type_tag) or clean_question_type(payload.cognitive_skill)
         if target_skill:
             kt = dict(q.knowledge_tags_raw) if (q.knowledge_tags_raw and isinstance(q.knowledge_tags_raw, dict)) else {}
             kt["question_type"] = target_skill
@@ -784,7 +785,7 @@ class QuestionService:
                 new_qm = QuestionMetadata(
                     question_id=q.id,
                     blooms_level=payload.blooms_level or BloomsLevel.ANALYZE,
-                    cognitive_skill=target_skill or "Conceptual Reasoning",
+                    cognitive_skill=target_skill,
                     primary_concept_tag=payload.primary_concept_tag or "GENERAL",
                 )
                 self.session.add(new_qm)
@@ -1019,7 +1020,7 @@ class QuestionService:
         new_qm = QuestionMetadata(
             question_id=q.id,
             blooms_level=payload.blooms_level or BloomsLevel.ANALYZE,
-            cognitive_skill=payload.cognitive_skill or "Conceptual Reasoning",
+            cognitive_skill=clean_question_type(payload.cognitive_skill),
             primary_concept_tag=payload.primary_concept_tag or "GENERAL",
         )
         self.session.add(new_qm)
@@ -1514,7 +1515,7 @@ class QuestionService:
         if qm:
             metadata_detail = QuestionMetadataDetail(
                 blooms_level=qm.blooms_level.value if hasattr(qm.blooms_level, "value") else str(qm.blooms_level),
-                cognitive_skill=qm.cognitive_skill,
+                cognitive_skill=clean_question_type(qm.cognitive_skill),
                 primary_concept_tag=qm.primary_concept_tag,
                 irt_discrimination_a=qm.irt_discrimination_a,
                 irt_difficulty_b=qm.irt_difficulty_b,
@@ -1575,13 +1576,7 @@ class QuestionService:
         assets_list = [serialize_question_asset(a) for a in assets]
 
         # Resolve question type tag from knowledge_tags_raw or cognitive_skill
-        raw_type_tag = None
-        if q.knowledge_tags_raw and isinstance(q.knowledge_tags_raw, dict):
-            raw_type_tag = q.knowledge_tags_raw.get("question_type")
-        if not raw_type_tag and qm and qm.cognitive_skill and qm.cognitive_skill != "Conceptual Reasoning":
-            raw_type_tag = qm.cognitive_skill
-        if not raw_type_tag and qm and qm.cognitive_skill:
-            raw_type_tag = qm.cognitive_skill
+        raw_type_tag = resolve_question_type(q.knowledge_tags_raw, qm.cognitive_skill if qm else None)
 
         return QuestionDetailResponse(
             question_id=str(q.id),
@@ -2178,7 +2173,7 @@ class QuestionService:
             if qm:
                 metadata_detail = QuestionMetadataDetail(
                     blooms_level=qm.blooms_level.value if hasattr(qm.blooms_level, "value") else str(qm.blooms_level),
-                    cognitive_skill=qm.cognitive_skill,
+                    cognitive_skill=clean_question_type(qm.cognitive_skill),
                     primary_concept_tag=qm.primary_concept_tag,
                     irt_discrimination_a=qm.irt_discrimination_a,
                     irt_difficulty_b=qm.irt_difficulty_b,
@@ -2235,13 +2230,7 @@ class QuestionService:
                     )
 
             # Resolve question type tag from knowledge_tags_raw or cognitive_skill
-            raw_type_tag = None
-            if q.knowledge_tags_raw and isinstance(q.knowledge_tags_raw, dict):
-                raw_type_tag = q.knowledge_tags_raw.get("question_type")
-            if not raw_type_tag and qm and qm.cognitive_skill and qm.cognitive_skill != "Conceptual Reasoning":
-                raw_type_tag = qm.cognitive_skill
-            if not raw_type_tag and qm and qm.cognitive_skill:
-                raw_type_tag = qm.cognitive_skill
+            raw_type_tag = resolve_question_type(q.knowledge_tags_raw, qm.cognitive_skill if qm else None)
 
             results.append(
                 QuestionDetailResponse(

@@ -22,6 +22,7 @@ from app.services.exam_json_builder import ExamJsonBuilder
 from app.utils.pdf_utils import load_pdf_page_image_lazily
 from app.pipeline.dsu_stitcher import async_crop_and_save_asset
 from app.services.review_points_service import ReviewPointsService
+from app.utils.question_type import clean_question_type, resolve_question_type
 from app.config.logger import setup_logger
 
 logger = setup_logger("HITLService")
@@ -226,7 +227,7 @@ class HumanReviewService:
         if qm:
             metadata_detail = {
                 "blooms_level": qm.blooms_level.value if hasattr(qm.blooms_level, "value") else str(qm.blooms_level),
-                "cognitive_skill": qm.cognitive_skill,
+                "cognitive_skill": clean_question_type(qm.cognitive_skill),
                 "primary_concept_tag": qm.primary_concept_tag,
                 "irt_discrimination_a": qm.irt_discrimination_a,
                 "irt_difficulty_b": qm.irt_difficulty_b,
@@ -288,11 +289,7 @@ class HumanReviewService:
                     "is_primary": True,
                 })
 
-        raw_type_tag = None
-        if question.knowledge_tags_raw and isinstance(question.knowledge_tags_raw, dict):
-            raw_type_tag = question.knowledge_tags_raw.get("question_type")
-        if not raw_type_tag and qm and qm.cognitive_skill:
-            raw_type_tag = qm.cognitive_skill
+        raw_type_tag = resolve_question_type(question.knowledge_tags_raw, qm.cognitive_skill if qm else None)
 
         return {
             "question_id": str(question.id),

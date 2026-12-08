@@ -16,6 +16,7 @@ import {
   BookmarkCheck,
 } from 'lucide-react';
 import { formatEnum } from '../../utils/formatEnum';
+import { resolveQuestionType } from '../../utils/questionType';
 import { useExamText, ExamTextKey } from '../../i18n/examText';
 
 export interface DistractorItem {
@@ -253,6 +254,9 @@ export function QuestionSolutionMarkdownCard({
 
   const correctLabel = (solution.correct_option_label || 'A').replace(/[\(\)\.\s]/g, '').toUpperCase();
   const difficulty = solution.difficulty || 'MEDIUM';
+  // Real question type only; placeholders like "Conceptual Reasoning" are skipped
+  const questionType = resolveQuestionType(solution.question_type_tag, solution.cognitive_skill);
+  const cognitiveSkill = resolveQuestionType(solution.cognitive_skill);
 
   const explObj = typeof solution.explanation === 'object' && solution.explanation !== null ? solution.explanation : null;
   const rawFullExplanation =
@@ -563,7 +567,7 @@ export function QuestionSolutionMarkdownCard({
               {formatEnum(solution.topic)}
             </span>
           )}
-          {(solution.question_type_tag || (solution.cognitive_skill && !['conceptual reasoning', 'none', ''].includes(solution.cognitive_skill.toLowerCase()))) && (
+          {questionType && (
             <span
               style={{
                 padding: '4px 10px',
@@ -579,7 +583,7 @@ export function QuestionSolutionMarkdownCard({
               }}
             >
               <BrainCircuit size={12} />
-              {solution.question_type_tag || solution.cognitive_skill}
+              {questionType}
             </span>
           )}
         </div>
@@ -819,24 +823,26 @@ export function QuestionSolutionMarkdownCard({
         )}
       </div>
 
-      {/* Footer Info */}
-      <div
-        style={{
-          padding: '12px 20px',
-          backgroundColor: 'var(--bg-subtle)',
-          borderTop: '1px solid #F1F5F9',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 12,
-          color: 'var(--text-disabled)',
-        }}
-      >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <FileCheck2 size={14} />
-          {t('cognitiveSkill')}: {solution.cognitive_skill || 'Analytical & Conceptual Reasoning'}
-        </span>
-      </div>
+      {/* Footer Info: only when the question has a real type */}
+      {cognitiveSkill && (
+        <div
+          style={{
+            padding: '12px 20px',
+            backgroundColor: 'var(--bg-subtle)',
+            borderTop: '1px solid #F1F5F9',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12,
+            color: 'var(--text-disabled)',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <FileCheck2 size={14} />
+            {t('cognitiveSkill')}: {cognitiveSkill}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

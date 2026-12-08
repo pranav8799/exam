@@ -23,6 +23,7 @@ from app.db.models import (
 from app.storage.factory import get_storage_provider
 from app.services.question_assets import serialize_question_asset
 from app.pipeline.patterns import extract_option_analysis_from_text, clean_correct_option_text
+from app.utils.question_type import resolve_question_type
 from app.config.logger import setup_logger
 
 logger = setup_logger("ExamJsonBuilder")
@@ -588,7 +589,7 @@ class ExamJsonBuilder:
 
         # 6 & 7. Metadata & Explanations (sol_card only — skipped when include_solution_data=False)
         blooms_level = "ANALYZE"
-        cognitive_skill = "Conceptual Reasoning"
+        cognitive_skill = None
         primary_concept_tag = None
         irt_a, irt_b, irt_c = 1.50, 0.00, 0.25
         explanation_translations = {}
@@ -610,14 +611,8 @@ class ExamJsonBuilder:
 
             blooms_level = (q_meta.blooms_level.value if hasattr(q_meta.blooms_level, "value") else str(q_meta.blooms_level)) if (q_meta and q_meta.blooms_level) else "ANALYZE"
             # Resolve authored question type tag
-            raw_type_tag = None
-            if q.knowledge_tags_raw and isinstance(q.knowledge_tags_raw, dict):
-                raw_type_tag = q.knowledge_tags_raw.get("question_type")
-            if not raw_type_tag and q_meta and q_meta.cognitive_skill:
-                if q_meta.cognitive_skill not in ("Extraction Stage Initialized", "Conceptual Reasoning"):
-                    raw_type_tag = q_meta.cognitive_skill
-
-            cognitive_skill = raw_type_tag or (q_meta.cognitive_skill if q_meta and q_meta.cognitive_skill else "Conceptual Reasoning")
+            raw_type_tag = resolve_question_type(q.knowledge_tags_raw, q_meta.cognitive_skill if q_meta else None)
+            cognitive_skill = raw_type_tag
             primary_concept_tag = q_meta.primary_concept_tag if q_meta and q_meta.primary_concept_tag else None
             irt_a = q_meta.irt_discrimination_a if (q_meta and q_meta.irt_discrimination_a is not None) else 1.50
             irt_b = q_meta.irt_difficulty_b if (q_meta and q_meta.irt_difficulty_b is not None) else 0.00
@@ -661,7 +656,7 @@ class ExamJsonBuilder:
             exam_badge = (await self._exam_badges({q.exam_id} if q.exam_id else set())).get(q.exam_id)
 
         # Also fallback for q_card if sol_data wasn't included
-        raw_type_tag_q = (q.knowledge_tags_raw.get("question_type") if (q.knowledge_tags_raw and isinstance(q.knowledge_tags_raw, dict)) else None) or (raw_type_tag if include_solution_data else None)
+        raw_type_tag_q = resolve_question_type(q.knowledge_tags_raw) or (raw_type_tag if include_solution_data else None)
 
         q_card = {
             "question_id": str(q.id),

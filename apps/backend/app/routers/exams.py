@@ -27,6 +27,7 @@ from app.services.exam_export_service import ExamExportService
 from app.services.question_service import QuestionService
 from app.services.syllabus_service import SyllabusService
 from app.pipeline.patterns import extract_option_analysis_from_text, clean_correct_option_text
+from app.utils.question_type import clean_question_type
 
 
 
@@ -559,7 +560,7 @@ async def get_solution_from_db_fallback(
     key_takeaways = expl_model.key_takeaways_json if (expl_model and expl_model.key_takeaways_json) else []
 
     blooms_level = (q_meta.blooms_level.value if hasattr(q_meta.blooms_level, "value") else str(q_meta.blooms_level)) if (q_meta and q_meta.blooms_level) else "ANALYZE"
-    cognitive_skill = q_meta.cognitive_skill if q_meta and q_meta.cognitive_skill else "Conceptual Reasoning"
+    cognitive_skill = clean_question_type(q_meta.cognitive_skill) if q_meta else None
     primary_concept_tag = q_meta.primary_concept_tag if q_meta and q_meta.primary_concept_tag else None
 
     logger.info(f"[DB_FALLBACK:SOLUTION_SUCCESS] Successfully retrieved Solution #{question_number} from DB for Exam '{exam.code}' (correct_opt={correct_opt.option_label})")
