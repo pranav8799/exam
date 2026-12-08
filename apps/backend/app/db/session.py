@@ -42,6 +42,15 @@ if db_url.startswith("sqlite"):
         cursor.execute("PRAGMA cache_size=-64000;")  # 64MB Cache
         cursor.execute("PRAGMA busy_timeout=60000;") # 60 second busy timeout
         cursor.close()
+elif IS_CELERY_WORKER:
+    # Each Celery task runs its coroutine under its own asyncio.run() loop. A
+    # pooled asyncpg connection stays bound to the loop that opened it, so the
+    # next task handed that connection fails with "attached to a different
+    # loop" / "another operation is in progress". NullPool opens a fresh
+    # connection per session and closes it on release, so nothing crosses loops.
+    pool_size = 0  # nothing to warm; warm_connection_pool() runs only in the API
+    logger.info("Celery worker detected: initializing Database Engine with NullPool.")
+    engine = create_async_engine(db_url, echo=False, poolclass=NullPool)
 else:
     # Some read paths (e.g. QuestionService batch-preloading) fan a single
     # request out across several concurrent short-lived connections via
