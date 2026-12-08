@@ -1,0 +1,134 @@
+---
+/** "See what you get after practice": three tabs, each with a short list and a sample panel. */
+const tabs = [
+  {
+    label: 'Test analysis',
+    title: 'Know where you went wrong, and why',
+    points: ['Accuracy by subject, topic and difficulty', 'The reasoning behind every wrong option', 'Questions you keep getting wrong'],
+  },
+  {
+    label: 'Weak-area booster',
+    title: 'Extra practice on your weak topics',
+    points: ['Weak subtopics are picked up automatically', 'One click builds a set of fresh PYQs on them', 'Similar questions from other exams are shown too'],
+  },
+  {
+    label: 'Study plan',
+    title: 'A daily plan built around your exam date',
+    points: ['A revision plan follows your study plan', 'More time goes to topics where you are weak', 'Every day says what to read and how many PYQs to solve'],
+  },
+];
+const bars = [
+  { s: 'Polity', v: 78, c: 'ok' },
+  { s: 'Economy', v: 52, c: 'amber' },
+  { s: 'Modern History', v: 34, c: 'red' },
+  { s: 'Environment', v: 61, c: 'amber' },
+];
+const weak = [
+  { t: 'Causes of the Revolt of 1857', p: 'Weak', c: 'r' },
+  { t: 'Monetary policy tools', p: 'Improving', c: 'a' },
+  { t: 'Writs and Article 32', p: 'Strong', c: 'g' },
+];
+const plan = [
+  ['Mon', 'Modern History + 20 PYQs'],
+  ['Tue', 'Economy revision + test'],
+  ['Wed', 'Polity: Fundamental Rights'],
+  ['Thu', 'Weak-area booster'],
+];
+---
+
+<section id="after-practice" class="landing-section-padding hm-alt" aria-labelledby="ap-h">
+  <div class="landing-container hm-wrap">
+    <h2 id="ap-h" class="hm-h2">See what you get after practice</h2>
+    <p class="hm-sub">After every test you get more than a score.</p>
+
+    <div class="hm-tabs" role="tablist" aria-label="What you get after practice">
+      {tabs.map((t, i) => (
+        <button class="hm-tab" type="button" role="tab" id={`ap-tab-${i}`} aria-controls={`ap-panel-${i}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} data-ap-tab={i}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+
+    {tabs.map((t, i) => (
+      <div class:list={['hm-panel', { on: i === 0 }]} role="tabpanel" id={`ap-panel-${i}`} aria-labelledby={`ap-tab-${i}`} data-ap-panel={i}>
+        <div>
+          <h3>{t.title}</h3>
+          <ul>{t.points.map((p) => <li>{p}</li>)}</ul>
+        </div>
+        <div class="hm-mock">
+          {i === 0 && (
+            <>
+              {bars.map((b) => (
+                <div class="hm-bar">
+                  <i>{b.s}</i>
+                  <u><s class={b.c} style={`width:${b.v}%`}></s></u>
+                  <em>{b.v}%</em>
+                </div>
+              ))}
+              <p class="hm-note">Sample data</p>
+            </>
+          )}
+          {i === 1 && (
+            <>
+              {weak.map((w) => (
+                <div class="hm-row"><span>{w.t}</span><span class={`hm-pill ${w.c}`}>{w.p}</span></div>
+              ))}
+              <p style="margin:12px 0 0"><a class="btn btn-primary hm-btn" href="/login">Practise 10 weak questions</a></p>
+            </>
+          )}
+          {i === 2 && (
+            <>
+              {plan.map(([d, t]) => (
+                <div class="hm-row"><span><b>{d}</b></span><span>{t}</span></div>
+              ))}
+              <p class="hm-note">Sample plan</p>
+            </>
+          )}
+        </div>
+      </div>
+    ))}
+  </div>
+</section>
+
+<script>
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ap-tab]'));
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-ap-panel]'));
+  const select = (i: number, focus = false) => {
+    tabs.forEach((t, j) => {
+      t.setAttribute('aria-selected', String(i === j));
+      t.tabIndex = i === j ? 0 : -1;
+    });
+    panels.forEach((p, j) => p.classList.toggle('on', i === j));
+    if (focus) tabs[i]?.focus();
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(i));
+    t.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') select((i + 1) % tabs.length, true);
+      if (e.key === 'ArrowLeft') select((i + tabs.length - 1) % tabs.length, true);
+    });
+  });
+</script>
+
+<style>
+  .hm-panel {
+    display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 28px; align-items: center;
+    background: var(--bg-body); border: 1px solid var(--border-color); border-radius: 14px; padding: 26px;
+  }
+  .hm-panel.on { display: grid; }
+  .hm-panel h3 { font-size: clamp(19px, 2.4vw, 22px); font-weight: 800; color: var(--text-main); margin: 0 0 8px; }
+  .hm-panel ul { margin: 0; padding-left: 18px; }
+  .hm-panel li { margin: 6px 0 0; color: var(--text-muted); line-height: 1.55; }
+  .hm-mock { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; font-size: 14px; color: var(--text-main); }
+  .hm-bar { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .hm-bar i { flex: 0 0 108px; font-style: normal; }
+  .hm-bar u { flex: 1; min-width: 0; height: 10px; background: #e3e7ef; border-radius: 6px; overflow: hidden; text-decoration: none; }
+  .hm-bar s { display: block; height: 100%; border-radius: 6px; text-decoration: none; }
+  .hm-bar s.ok { background: #1f8a5b; } .hm-bar s.amber { background: #b7791f; } .hm-bar s.red { background: #e31b23; }
+  .hm-bar em { font-style: normal; width: 38px; text-align: right; font-weight: 700; }
+  .hm-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px dashed var(--border-color); }
+  .hm-row:last-of-type { border-bottom: 0; }
+  .hm-btn { padding: 9px 16px; font-size: 14px; }
+  @media (max-width: 800px) { .hm-panel.on { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 18px; } }
+  @media (max-width: 420px) { .hm-bar i { flex-basis: 88px; } .hm-row { font-size: 13.5px; } }
+</style>

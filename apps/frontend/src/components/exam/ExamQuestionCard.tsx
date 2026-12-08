@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import { QuestionAssetImages } from '../common/QuestionAssetImages';
@@ -10,7 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Bookmark,
-  Flag,
+  AlertTriangle,
   Clock,
   Award,
   Lightbulb,
@@ -349,13 +349,26 @@ export function ExamQuestionCard({
   const [showDetailedSolution, setShowDetailedSolution] = useState<boolean>(false);
   const [showReport, setShowReport] = useState<boolean>(false);
 
+  // "Show Answer" marks the right option only; "Show Explanation" also opens the solution.
+  // Remembers which one the student pressed until the answer comes back.
+  const explanationRequestedRef = useRef(false);
+  const lastQuestionIndexRef = useRef(questionIndex);
+
   useEffect(() => {
-    if (revealResult) {
-      setShowDetailedSolution(true);
-    } else {
-      setShowDetailedSolution(false);
+    if (lastQuestionIndexRef.current !== questionIndex) {
+      lastQuestionIndexRef.current = questionIndex;
+      explanationRequestedRef.current = false;
     }
+    setShowDetailedSolution(Boolean(revealResult) && explanationRequestedRef.current);
   }, [questionIndex, revealResult]);
+
+  const reveal = (withExplanation: boolean) => {
+    if (!selectedOptionId) return;
+    explanationRequestedRef.current = withExplanation;
+    if (withExplanation) setShowDetailedSolution(true);
+    if (onRevealAnswer) onRevealAnswer();
+    if (onShowSolution) onShowSolution();
+  };
 
   // Extract Question Tags & Metadata. No default exam: a question without one shows no exam tag rather than a wrong one.
   const examName =
@@ -775,20 +788,33 @@ export function ExamQuestionCard({
                     title={t('reportProblem')}
                     aria-label={t('reportProblem')}
                     style={{
-                      background: 'none',
-                      border: 'none',
+                      background: '#FFF7ED',
+                      border: '1px solid #FDBA74',
+                      borderRadius: 999,
                       cursor: 'pointer',
-                      padding: 4,
-                      display: 'flex',
+                      padding: '4px 10px',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: 'var(--text-disabled)',
-                      transition: 'color 0.15s ease',
+                      gap: 5,
+                      color: '#C2410C',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      whiteSpace: 'nowrap',
+                      transition: 'background-color 0.15s ease, border-color 0.15s ease',
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary-red)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-disabled)')}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = '#FFEDD5';
+                      e.currentTarget.style.borderColor = '#F97316';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = '#FFF7ED';
+                      e.currentTarget.style.borderColor = '#FDBA74';
+                    }}
                   >
-                    <Flag size={17} />
+                    <AlertTriangle size={14} strokeWidth={2.4} />
+                    <span>{t('report')}</span>
                   </button>
                 )}
                 {showReport &&
@@ -1110,103 +1136,84 @@ export function ExamQuestionCard({
                     ...(isMobile && { order: 2, flex: 1, minWidth: 0 }),
                   }}
                 >
-                  {mode !== 'EXAM' && (
-                    <>
-                      {!revealResult ? (
-                        /* Single Button: Submit & Show Solution */
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!selectedOptionId) return;
-                            setShowDetailedSolution(true);
-                            if (onRevealAnswer) onRevealAnswer();
-                            if (onShowSolution) onShowSolution();
-                          }}
-                          disabled={!selectedOptionId || isRevealing}
-                          style={{
-                            padding: isMobile ? '0 12px' : '8px 18px',
-                            // Submit and the solution toggle share one width so the row stays put when it swaps
-                            ...(isMobile
-                              ? { minHeight: 44, flex: 1, justifyContent: 'center', boxSizing: 'border-box' as const, whiteSpace: 'nowrap' as const }
-                              : { minWidth: 212, justifyContent: 'center', boxSizing: 'border-box' as const }),
-                            borderRadius: 3,
-                            border: !selectedOptionId ? '1px solid #CBD5E1' : '1px solid var(--primary-red)',
-                            backgroundColor: !selectedOptionId ? '#E2E8F0' : 'var(--primary-red)',
-                            color: !selectedOptionId ? '#94A3B8' : '#FFFFFF',
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            cursor: !selectedOptionId ? 'not-allowed' : 'pointer',
-                            boxShadow: !selectedOptionId
-                              ? 'none'
-                              : '0 2px 8px rgba(var(--primary-red-rgb), 0.25)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            transition: 'all 0.15s ease',
-                            fontFamily: "'Plus Jakarta Sans', sans-serif",
-                          }}
-                          onMouseEnter={(e) => {
-                            if (selectedOptionId) e.currentTarget.style.backgroundColor = '#172554';
-                          }}
-                          onMouseLeave={(e) => {
-                            if (selectedOptionId) e.currentTarget.style.backgroundColor = 'var(--primary-red)';
-                          }}
-                        >
-                          {isRevealing ? (
-                            <>
-                              <Loader2 size={14} className="spin-loader" />
-                              <span>{t('loadingSolution')}</span>
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 size={14} />
-                              <span>{t('submitAndShowSolution')}</span>
-                            </>
-                          )}
-                        </button>
-                      ) : (
-                        /* Toggle Solution Button */
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !showDetailedSolution;
-                            setShowDetailedSolution(next);
-                            if (next && onShowSolution) {
-                              onShowSolution();
-                            }
-                          }}
-                          style={{
-                            padding: isMobile ? '0 12px' : '8px 18px',
-                            // Submit and the solution toggle share one width so the row stays put when it swaps
-                            ...(isMobile
-                              ? { minHeight: 44, flex: 1, justifyContent: 'center', boxSizing: 'border-box' as const, whiteSpace: 'nowrap' as const }
-                              : { minWidth: 212, justifyContent: 'center', boxSizing: 'border-box' as const }),
-                            borderRadius: 3,
-                            border: showDetailedSolution
-                              ? '1px solid var(--primary-red)'
-                              : '1px solid #CBD5E1',
-                            backgroundColor: showDetailedSolution ? '#EFF6FF' : '#FFFFFF',
-                            color: showDetailedSolution ? 'var(--primary-red)' : 'var(--deep-navy)',
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            transition: 'all 0.15s ease',
-                            fontFamily: "'Plus Jakarta Sans', sans-serif",
-                          }}
-                        >
-                          <Lightbulb
-                            size={14}
-                            color={showDetailedSolution ? 'var(--primary-red)' : '#64748B'}
-                          />
-                          <span>{showDetailedSolution ? t('hideSolution') : t('showSolution')}</span>
-                        </button>
-                      )}
-                    </>
-                  )}
+                  {mode !== 'EXAM' && (() => {
+                    const enabled = Boolean(selectedOptionId) && !isRevealing;
+                    const base: React.CSSProperties = {
+                      padding: isMobile ? '0 10px' : '8px 16px',
+                      ...(isMobile
+                        ? { minHeight: 44, flex: 1, minWidth: 0, whiteSpace: 'nowrap' as const }
+                        : { minWidth: 150 }),
+                      justifyContent: 'center',
+                      boxSizing: 'border-box',
+                      borderRadius: 3,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      transition: 'all 0.15s ease',
+                      fontFamily: "'Plus Jakarta Sans', sans-serif",
+                    };
+                    const primary = (on: boolean): React.CSSProperties => ({
+                      ...base,
+                      border: on ? '1px solid var(--primary-red)' : '1px solid #CBD5E1',
+                      backgroundColor: on ? 'var(--primary-red)' : '#E2E8F0',
+                      color: on ? '#FFFFFF' : '#94A3B8',
+                      cursor: on ? 'pointer' : 'not-allowed',
+                      boxShadow: on ? '0 2px 8px rgba(var(--primary-red-rgb), 0.25)' : 'none',
+                    });
+                    const outline = (on: boolean, active = false): React.CSSProperties => ({
+                      ...base,
+                      border: active ? '1px solid var(--primary-red)' : '1px solid #CBD5E1',
+                      backgroundColor: !on ? '#F1F5F9' : active ? '#EFF6FF' : '#FFFFFF',
+                      color: !on ? '#94A3B8' : active ? 'var(--primary-red)' : 'var(--deep-navy)',
+                      cursor: on ? 'pointer' : 'not-allowed',
+                      boxShadow: on ? '0 1px 2px rgba(15, 23, 42, 0.04)' : 'none',
+                    });
+                    if (!revealResult) {
+                      return (
+                        <>
+                          {/* Show Answer: marks the correct option, explanation stays closed */}
+                          <button
+                            type="button"
+                            onClick={() => reveal(false)}
+                            disabled={!enabled}
+                            style={primary(enabled)}
+                            title={t('showAnswer')}
+                          >
+                            {isRevealing ? <Loader2 size={14} className="spin-loader" /> : <CheckCircle2 size={14} />}
+                            <span>{isMobile ? t('answerShort') : t('showAnswer')}</span>
+                          </button>
+                          {/* Show Explanation: marks the answer and opens the full solution */}
+                          <button
+                            type="button"
+                            onClick={() => reveal(true)}
+                            disabled={!enabled}
+                            style={outline(enabled)}
+                            title={t('showExplanation')}
+                          >
+                            <Lightbulb size={14} color={enabled ? 'var(--primary-red)' : '#94A3B8'} />
+                            <span>{isMobile ? t('explanationShort') : t('showExplanation')}</span>
+                          </button>
+                        </>
+                      );
+                    }
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !showDetailedSolution;
+                          explanationRequestedRef.current = next;
+                          setShowDetailedSolution(next);
+                          if (next && onShowSolution) onShowSolution();
+                        }}
+                        style={{ ...outline(true, showDetailedSolution), ...(!isMobile && { minWidth: 180 }) }}
+                      >
+                        <Lightbulb size={14} color={showDetailedSolution ? 'var(--primary-red)' : '#64748B'} />
+                        <span>{showDetailedSolution ? t('hideExplanation') : t('showExplanation')}</span>
+                      </button>
+                    );
+                  })()}
 
                   {/* Next Question Button: always last, so it never moves when Submit becomes the solution toggle */}
                   {onNext && (

@@ -1,0 +1,38 @@
+---
+/** "How ExamPlanner works": the five steps from a first question to a plan. */
+const steps = [
+  { t: 'Solve PYQs', d: 'Pick a subject or topic and practise real previous year questions. No login needed.' },
+  { t: 'See your analysis', d: 'Accuracy by subject, topic and difficulty after every set.' },
+  { t: 'Find weak areas', d: 'Subtopics where you lose marks are picked up automatically.' },
+  { t: 'Get a study plan', d: 'A daily plan with what to read and how many PYQs to solve.' },
+  { t: 'Practise and track', d: 'Solve fresh PYQs on weak topics and watch your accuracy move.' },
+];
+---
+
+<section id="how-it-works" class="landing-section-padding" aria-labelledby="how-h">
+  <div class="landing-container hm-wrap">
+    <h2 id="how-h" class="hm-h2">How ExamPlanner works</h2>
+    <p class="hm-sub">From your first question to a plan built around your exam date.</p>
+    <ol class="hm-steps">
+      {steps.map((s) => (
+        <li class="hm-step"><b>{s.t}</b><span>{s.d}</span></li>
+      ))}
+    </ol>
+    <p class="hm-tnote">Step 1 is free. Deeper analysis and planning are in Pro. <a href="/pricing">See pricing</a></p>
+  </div>
+</section>
+
+<style>
+  .hm-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; counter-reset: s; list-style: none; margin: 0; padding: 0; }
+  .hm-step { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 16px; counter-increment: s; }
+  .hm-step::before {
+    content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--primary-red); color: #fff; font-weight: 700; margin-bottom: 10px;
+  }
+  .hm-step b { display: block; margin-bottom: 4px; color: var(--text-main); }
+  .hm-step span { font-size: 14px; color: var(--text-muted); line-height: 1.55; }
+  .hm-tnote { margin: 16px 0 0; font-size: 14px; color: var(--text-muted); }
+  .hm-tnote a { color: var(--primary-red); text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 960px) { .hm-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .hm-steps { grid-template-columns: minmax(0, 1fr); } }
+</style>

@@ -506,6 +506,9 @@ body {
     sans-serif;
   color: #172033;
   overflow-x: hidden;
+  /* `clip` (not `hidden`): a hidden-overflow wrapper makes iPad/iOS Safari scroll the fixed top header
+     and sidebar away with the page. Same fix as on <body>. */
+  overflow-x: clip;
 }
 
 .student-main-container {

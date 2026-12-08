@@ -1,10 +1,13 @@
 ---
-const cols = [
+import { COMMUNITY_LINKS } from '../lib/community';
+
+const cols: { h: string; links: { label: string; href: string; external?: boolean }[] }[] = [
   {
     h: 'Platform',
     links: [
       { label: 'Features', href: '/#features' },
       { label: 'How It Works', href: '/#how-it-works' },
+      { label: 'Year-wise Papers', href: '/#papers' },
       { label: 'Pricing', href: '/pricing' },
       { label: 'Exams', href: '/exams' },
       { label: 'Current Affairs', href: '/current-affairs' },
@@ -16,6 +19,10 @@ const cols = [
       { label: 'About Us', href: '/about' },
       { label: 'Contact Us', href: '/contact' },
     ],
+  },
+  {
+    h: 'Community',
+    links: COMMUNITY_LINKS.map((l) => ({ label: l.label, href: l.href, external: true })),
   },
   {
     h: 'Legal',
@@ -43,7 +50,11 @@ const cols = [
           <div>
             <div class="mk-footer-h">{col.h}</div>
             <ul>
-              {col.links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}
+              {col.links.map((l) => (
+                <li>
+                  {l.external ? <a href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <a href={l.href}>{l.label}</a>}
+                </li>
+              ))}
             </ul>
           </div>
         ))}

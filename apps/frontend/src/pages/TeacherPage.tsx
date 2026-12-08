@@ -139,7 +139,8 @@ export function TeacherPage() {
         backgroundColor: 'var(--background)',
         fontFamily: 'Inter, sans-serif',
         color: 'var(--text-main)',
-        overflowX: 'hidden',
+        // clip, not hidden: keeps the fixed top nav and sidebar in place on iPad/iOS Safari
+        overflowX: 'clip',
       }}
     >
       <TeacherTopNav
