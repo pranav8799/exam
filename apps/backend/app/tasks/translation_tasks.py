@@ -5,14 +5,47 @@ Celery background tasks for Question Translation Pipeline and Midnight Reconcili
 import uuid
 import asyncio
 from typing import Optional, List, Dict, Any
-from app.tasks.celery_app import celery_app
+from celery.exceptions import SoftTimeLimitExceeded
+from app.tasks.celery_app import (
+    celery_app,
+    TRANSLATION_SOFT_TIME_LIMIT_SECONDS,
+    TRANSLATION_TIME_LIMIT_SECONDS,
+)
 from app.config.logger import setup_logger, TaskLoggerAdapter
 from app.services.translation_service import QuestionTranslationService
 
 logger = setup_logger("TranslationTasks")
 
 
-@celery_app.task(name="translate_exam_questions_task")
+async def mark_translation_timed_out(exam_id_str: str, limit_seconds: int) -> None:
+    """Records a translation stopped by its time limit as FAILED instead of leaving it RUNNING.
+
+    Everything already saved is kept: the next run (the nightly job or a manual retry) only
+    translates what is still missing.
+    """
+    if not str(exam_id_str).isdigit():
+        return
+    from app.db.session import managed_async_session
+    from app.services.pipeline_management_service import PipelineManagementService
+    async with managed_async_session() as session:
+        await PipelineManagementService(session).update_pipeline_status(
+            exam_id=int(exam_id_str),
+            pipeline_type="QUESTION_TRANSLATION",
+            status="FAILED",
+            current_step="TIMED_OUT",
+            progress_percent=0.0,
+            error_log=(
+                f"Translation stopped after {limit_seconds // 60} minutes (time limit). "
+                "Saved translations are kept; the nightly job continues with the rest."
+            ),
+        )
+
+
+@celery_app.task(
+    name="translate_exam_questions_task",
+    soft_time_limit=TRANSLATION_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=TRANSLATION_TIME_LIMIT_SECONDS,
+)
 def translate_exam_questions_task(
     exam_id_str: str,
     target_languages: Optional[List[str]] = None,
@@ -23,14 +56,24 @@ def translate_exam_questions_task(
     t_id = task_id or str(uuid.uuid4())
     log = TaskLoggerAdapter(logger, task_id=t_id)
     log.info(f"⚡ [CELERY WORKER DISPATCH] Translating Exam '{exam_id_str}' (Task ID: {t_id})")
-    return asyncio.run(
-        async_translate_exam(
-            exam_id_str=exam_id_str,
-            target_languages=target_languages,
-            task_id=t_id,
-            execution_engine=execution_engine,
+    try:
+        return asyncio.run(
+            async_translate_exam(
+                exam_id_str=exam_id_str,
+                target_languages=target_languages,
+                task_id=t_id,
+                execution_engine=execution_engine,
+            )
         )
-    )
+    except SoftTimeLimitExceeded:
+        log.error(
+            f"⏱️ [TRANSLATION TIMED OUT] Exam '{exam_id_str}' passed {TRANSLATION_SOFT_TIME_LIMIT_SECONDS}s; marking it FAILED."
+        )
+        try:
+            asyncio.run(mark_translation_timed_out(exam_id_str, TRANSLATION_SOFT_TIME_LIMIT_SECONDS))
+        except Exception as db_err:
+            log.error(f"Could not record the timeout for exam '{exam_id_str}': {db_err}")
+        raise
 
 
 async def async_translate_exam(
@@ -60,7 +103,11 @@ async def async_translate_exam(
     )
 
 
-@celery_app.task(name="reconcile_missing_translations_task")
+@celery_app.task(
+    name="reconcile_missing_translations_task",
+    soft_time_limit=TRANSLATION_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=TRANSLATION_TIME_LIMIT_SECONDS,
+)
 def reconcile_missing_translations_task(
     task_id: Optional[str] = None,
     execution_engine: str = "Celery Beat / Midnight Job",
