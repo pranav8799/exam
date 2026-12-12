@@ -457,6 +457,18 @@ async def _compute_exam_pipeline_statuses(session: AsyncSession) -> list:
         elif str(r.status).upper() in ("RUNNING", "PROCESSING", "INITIALIZING", "QUEUED"):
             run_map[r.exam_id][r.pipeline_type] = r
 
+    # Place in line of papers waiting for an extraction worker, oldest first (1 = next to start)
+    queued_runs = sorted(
+        (
+            r
+            for runs in run_map.values()
+            for r in (runs.get("DOCUMENT_EXTRACTION"),)
+            if r and str(r.status).upper() == "QUEUED"
+        ),
+        key=lambda r: (r.started_at, r.id),
+    )
+    queue_position = {r.exam_id: i + 1 for i, r in enumerate(queued_runs)}
+
     pipeline_list = []
     for exam in exams:
         q_info = q_map.get(exam.id, {"total": 0, "pub": 0, "pend": 0, "rej": 0})
@@ -517,8 +529,10 @@ async def _compute_exam_pipeline_statuses(session: AsyncSession) -> list:
         stage2_status = "QUEUED"
         stage3_status = "QUEUED"
 
-        # Stage 1: Extraction Status
-        if is_task_running:
+        # Stage 1: Extraction Status. A Celery job still waiting on the queue counts as running for
+        # the task registry, but the run says it hasn't started yet.
+        p1_queued = bool(p1 and str(p1.status).upper() == "QUEUED")
+        if is_task_running and not p1_queued:
             stage1_status = "IN_PROGRESS"
         elif p1:
             p1_status_upper = str(p1.status).upper()
@@ -674,6 +688,11 @@ async def _compute_exam_pipeline_statuses(session: AsyncSession) -> list:
                 "stage2_status": stage2_status,
                 "stage3_status": stage3_status,
                 "stage1_step": p1.current_step if p1 else None,
+                "stage1_progress": (
+                    100.0 if stage1_status == "COMPLETED" else (p1.progress_percent if p1 else 0.0)
+                ),
+                "stage1_queue_position": queue_position.get(exam.id) if stage1_status == "QUEUED" else None,
+                "stage1_started_at": p1.started_at.isoformat() if p1 and p1.started_at else None,
                 "stage2_step": p2.current_step if p2 else None,
                 "stage3_step": p3.current_step if p3 else None,
                 "stage3_progress": p3.progress_percent
@@ -705,6 +724,9 @@ async def _compute_exam_pipeline_statuses(session: AsyncSession) -> list:
     return pipeline_list
 
 
+PIPELINE_STATUS_CACHE_TTL_SECONDS = 5
+
+
 @router.get(
     "/exams/pipeline-status",
     summary="List All Exams with Pipeline Status & Question Metrics",
@@ -728,7 +750,9 @@ async def list_exam_pipeline_statuses(
     async with async_session_factory() as session:
         pipeline_list = await _compute_exam_pipeline_statuses(session)
         encoded = jsonable_encoder(pipeline_list)
-        await cache.set(cache_key, encoded, ttl_seconds=60)
+        # Short-lived: the upload screen polls this for live extraction progress, and each API
+        # process also keeps its own in-memory copy that a worker's invalidation can't reach
+        await cache.set(cache_key, encoded, ttl_seconds=PIPELINE_STATUS_CACHE_TTL_SECONDS)
         return JSONResponse(content=encoded)
 
 
@@ -991,13 +1015,18 @@ async def resume_interrupted_pipeline(
     if q_count == 0 and exam.pdf_path:
         from app.tasks.exam_tasks import async_process_exam_pdf, process_exam_pdf_task
 
-        await pm.update_pipeline_status(
-            exam_id=exam_id_int,
-            pipeline_type="QUESTION_EXTRACTION",
-            status="RUNNING",
-            current_step="RESUMING_QUESTION_EXTRACTION",
-            progress_percent=10.0,
-        )
+        if use_celery:
+            # The worker reports on the DOCUMENT_EXTRACTION run, so the wait is recorded there too
+            from app.pipeline.progress import mark_extraction_queued
+            await mark_extraction_queued(session, exam_id_int)
+        else:
+            await pm.update_pipeline_status(
+                exam_id=exam_id_int,
+                pipeline_type="QUESTION_EXTRACTION",
+                status="RUNNING",
+                current_step="RESUMING_QUESTION_EXTRACTION",
+                progress_percent=10.0,
+            )
         task_id = f"resume_p1_{uuid.uuid4().hex[:8]}"
         if use_celery:
             task_res = process_exam_pdf_task.delay(

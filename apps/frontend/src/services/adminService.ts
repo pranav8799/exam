@@ -245,10 +245,16 @@ export interface ExamPipelineStatusItem {
   pdf_path?: string;
   answer_key_pdf_path?: string;
   pipeline_status?: string;
-  stage1_status?: 'COMPLETED' | 'IN_PROGRESS' | 'MISSING_INPUT' | 'QUEUED';
+  stage1_status?: 'COMPLETED' | 'IN_PROGRESS' | 'MISSING_INPUT' | 'QUEUED' | 'FAILED';
   stage2_status?: 'COMPLETED' | 'IN_PROGRESS' | 'MISSING_INPUT' | 'QUEUED';
   stage3_status?: 'COMPLETED' | 'IN_PROGRESS' | 'WAITING_INPUTS' | 'QUEUED' | 'ERROR';
   stage1_step?: string | null;
+  /** Extraction run's percent: 0 queued, 10 reading the PDF, 40 parsing, 40-95 saving, 100 done. */
+  stage1_progress?: number;
+  /** Place among papers waiting for an extraction worker (1 = next); null when not waiting. */
+  stage1_queue_position?: number | null;
+  /** When this extraction attempt was queued or started (ISO). */
+  stage1_started_at?: string | null;
   stage2_step?: string | null;
   stage3_step?: string | null;
   questions_json_path?: string;

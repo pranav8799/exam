@@ -20,6 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.db.session import get_async_session
 from app.db.models import Exam, QuestionSourceType
 from app.services.pipeline_management_service import PipelineManagementService
+from app.pipeline.progress import mark_extraction_queued
 from app.services.task_registry import task_registry
 from app.storage.factory import get_storage_provider
 from app.utils.file_utils import save_upload_file_temp
@@ -355,17 +356,21 @@ async def upload_question_paper(
         f"Received Question Paper upload '{file.filename}'. Canonical Code: '{canonical_exam_code}', Set: '{clean_set}', Exam ID: '{target_exam_id}'"
     )
 
-    pm_service = PipelineManagementService(db)
-    await pm_service.update_pipeline_status(
-        exam_id=target_exam_id,
-        pipeline_type="DOCUMENT_EXTRACTION",
-        status="RUNNING",
-        current_step="PDF_UPLOADED_STARTING_QUESTION_EXTRACTION",
-        progress_percent=5.0,
-    )
+    use_celery = has_active_celery_workers()
+    if use_celery:
+        # It waits on the extraction queue until a worker is free; the worker marks it RUNNING
+        await mark_extraction_queued(db, target_exam_id)
+    else:
+        await PipelineManagementService(db).update_pipeline_status(
+            exam_id=target_exam_id,
+            pipeline_type="DOCUMENT_EXTRACTION",
+            status="RUNNING",
+            current_step="PDF_UPLOADED_STARTING_QUESTION_EXTRACTION",
+            progress_percent=5.0,
+        )
 
     key = f"qp_{target_exam_id}"
-    if has_active_celery_workers():
+    if use_celery:
         celery_res = process_exam_pdf_task.delay(
             str(target_exam_id), persistent_path, task_id=task_id
         )
@@ -605,19 +610,22 @@ async def restart_pipeline_task(
     if not exam or not exam.pdf_path:
         raise HTTPException(status_code=404, detail="Exam or PDF path not found.")
 
-    pm_service = PipelineManagementService(db)
-    await pm_service.update_pipeline_status(
-        exam_id=target_exam_id,
-        pipeline_type="DOCUMENT_EXTRACTION",
-        status="RUNNING",
-        current_step="RESTARTING_DOCUMENT_EXTRACTION",
-        progress_percent=0.0,
-        error_log=None,
-    )
+    use_celery = has_active_celery_workers()
+    if use_celery:
+        await mark_extraction_queued(db, target_exam_id)
+    else:
+        await PipelineManagementService(db).update_pipeline_status(
+            exam_id=target_exam_id,
+            pipeline_type="DOCUMENT_EXTRACTION",
+            status="RUNNING",
+            current_step="RESTARTING_DOCUMENT_EXTRACTION",
+            progress_percent=0.0,
+            error_log=None,
+        )
 
     task_id = f"p1_restart_{uuid.uuid4().hex[:8]}"
 
-    if has_active_celery_workers():
+    if use_celery:
         celery_res = process_exam_pdf_task.delay(
             str(target_exam_id), exam.pdf_path, exam.name, task_id
         )
@@ -657,19 +665,22 @@ async def retry_pipeline_task(
     if not exam or not exam.pdf_path:
         raise HTTPException(status_code=404, detail="Exam or PDF path not found.")
 
-    pm_service = PipelineManagementService(db)
-    await pm_service.update_pipeline_status(
-        exam_id=target_exam_id,
-        pipeline_type="DOCUMENT_EXTRACTION",
-        status="RUNNING",
-        current_step="RETRYING_DOCUMENT_EXTRACTION",
-        progress_percent=0.0,
-        error_log=None,
-    )
+    use_celery = has_active_celery_workers()
+    if use_celery:
+        await mark_extraction_queued(db, target_exam_id)
+    else:
+        await PipelineManagementService(db).update_pipeline_status(
+            exam_id=target_exam_id,
+            pipeline_type="DOCUMENT_EXTRACTION",
+            status="RUNNING",
+            current_step="RETRYING_DOCUMENT_EXTRACTION",
+            progress_percent=0.0,
+            error_log=None,
+        )
 
     task_id = f"p1_retry_{uuid.uuid4().hex[:8]}"
 
-    if has_active_celery_workers():
+    if use_celery:
         celery_res = process_exam_pdf_task.delay(
             str(target_exam_id), exam.pdf_path, exam.name, task_id
         )

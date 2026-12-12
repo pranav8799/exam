@@ -20,6 +20,7 @@ from app.pipeline.regex_question_parser import (
     QuestionRecord,
 )
 from app.pipeline.batch_processor import BatchQuestionRegistrar
+from app.pipeline import progress
 from app.config.logger import setup_logger, TaskLoggerAdapter
 
 logger = setup_logger("ExamPipeline")
@@ -74,6 +75,8 @@ async def node_regex_parse_and_stitch(state: OverallPipelineState) -> dict:
         else state["exam_id"]
     )
 
+    await progress.report_extraction_progress(exam_id, progress.STEP_PARSING, progress.PARSING_PERCENT)
+
     full_md = state.get("full_markdown") or ""
     detected_fmt = detect_format(full_md)
     log.info(f"🔍 [FORMAT DETECTION] Detected format: '{detected_fmt}'")
@@ -107,7 +110,12 @@ async def node_regex_parse_and_stitch(state: OverallPipelineState) -> dict:
         )
         records.append(rec)
 
-    # Commit records in chunks of 10
+    async def report_saved(handled: int, total: int) -> None:
+        await progress.report_extraction_progress(
+            exam_id, progress.STEP_SAVING, progress.saving_percent(handled, total)
+        )
+
+    # Commit records in chunks of 10, reporting progress after each chunk
     storage = get_storage_provider()
     registrar = BatchQuestionRegistrar(batch_size=10)
     summary = await registrar.commit_question_records_in_batches(
@@ -115,6 +123,7 @@ async def node_regex_parse_and_stitch(state: OverallPipelineState) -> dict:
         records=records,
         page_images=page_images,
         storage=storage,
+        on_batch_done=report_saved,
     )
 
     log.info(
@@ -150,6 +159,8 @@ async def node_mcq_validator_and_hitl(state: OverallPipelineState) -> dict:
         if isinstance(state["exam_id"], (str, int))
         else state["exam_id"]
     )
+    await progress.report_extraction_progress(exam_id, progress.STEP_FINALIZING, progress.FINALIZING_PERCENT)
+
     # Questions are already committed with PENDING_HUMAN_REVIEW by BatchQuestionRegistrar.
     # A single bulk update guarantees consistency without N sequential WAN round trips.
     async with managed_async_session() as session:
