@@ -198,7 +198,8 @@ class GeminiApiTranslationService:
             started = time.monotonic()
             error: Optional[str] = None
             try:
-                resp = await client.post(url, params={"key": self.api_key}, json=body)
+                # Key in a header, not the URL: httpx logs request URLs
+                resp = await client.post(url, headers={"x-goog-api-key": self.api_key}, json=body)
             except httpx.HTTPError as net_err:
                 error = f"{type(net_err).__name__}: {net_err}"
                 resp = None
