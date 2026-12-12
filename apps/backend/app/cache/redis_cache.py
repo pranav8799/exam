@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from decimal import Decimal
@@ -43,14 +44,33 @@ class RedisCache(BaseCache):
     def __init__(self, redis_url: str, default_ttl: int = 300):
         self.redis_url = redis_url
         self.default_ttl = default_ttl
-        self._pool = aioredis.ConnectionPool.from_url(
-            redis_url,
-            decode_responses=True,
-            max_connections=50,
-            socket_timeout=0.5,
-            socket_connect_timeout=0.5,
-        )
-        self._client = aioredis.Redis(connection_pool=self._pool)
+        self._pool: Optional[aioredis.ConnectionPool] = None
+        self._redis: Optional[aioredis.Redis] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    @property
+    def _client(self) -> aioredis.Redis:
+        """The client for the running event loop.
+
+        redis.asyncio connections belong to the loop that opened them. A Celery task runs each job
+        in its own asyncio.run() loop, so a client kept from an earlier job fails with "Event loop
+        is closed": a new loop gets a new pool.
+        """
+        try:
+            loop: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if self._redis is None or loop is not self._loop:
+            self._pool = aioredis.ConnectionPool.from_url(
+                self.redis_url,
+                decode_responses=True,
+                max_connections=50,
+                socket_timeout=0.5,
+                socket_connect_timeout=0.5,
+            )
+            self._redis = aioredis.Redis(connection_pool=self._pool)
+            self._loop = loop
+        return self._redis
 
     def _serialize(self, value: Any) -> str:
         return json.dumps(value, cls=CacheJSONEncoder)
@@ -140,8 +160,10 @@ class RedisCache(BaseCache):
             return False
 
     async def close(self) -> None:
+        if self._redis is None:
+            return
         try:
-            await self._client.close()
+            await self._redis.close()
             await self._pool.disconnect()
         except Exception:
             pass

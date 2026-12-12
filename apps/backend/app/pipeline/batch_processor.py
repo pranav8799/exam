@@ -2,7 +2,7 @@ import io
 import json
 import re
 import uuid
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from sqlmodel import select, col
 from sqlalchemy import delete as sa_delete
 from PIL import Image
@@ -550,9 +550,12 @@ class BatchQuestionRegistrar:
         records: List[QuestionRecord],
         page_images: Optional[Dict[int, Image.Image]] = None,
         storage: Optional[BaseStorageProvider] = None,
+        on_batch_done: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> BatchProcessingSummary:
         """
         Commits QuestionRecord instances extracted from the single deterministic docling+regex pipeline.
+        `on_batch_done(handled, total)` is awaited after each batch (committed or failed) to report
+        progress; an error in it is logged and never stops the commit.
         Writes:
         - questions (with raw subject/topic/subtopic/difficulty tags, extraction metadata)
         - question_translations (English stem)
@@ -1092,6 +1095,12 @@ class BatchQuestionRegistrar:
                             f"❌ Failed to commit deterministic DB batch starting at index {i}: {batch_err}",
                             exc_info=True,
                         )
+
+                if on_batch_done is not None:
+                    try:
+                        await on_batch_done(min(i + len(batch), len(records)), len(records))
+                    except Exception as progress_err:
+                        logger.warning(f"Could not report batch progress: {progress_err}")
 
             # Update Exam question counts
             async with _get_session() as session:

@@ -198,16 +198,9 @@ async def async_process_exam_pdf(
         log.info("Building LangGraph extraction pipeline graph...")
         pipeline = build_langgraph_pipeline()
 
-        async with managed_async_session() as session:
-            from app.services.pipeline_management_service import PipelineManagementService
-            pm = PipelineManagementService(session)
-            await pm.update_pipeline_status(
-                exam_id=exam_id,
-                pipeline_type="DOCUMENT_EXTRACTION",
-                status="RUNNING",
-                current_step="EXTRACTING_DOCUMENT_WITH_DOCLING_OCR",
-                progress_percent=30.0,
-            )
+        # A worker has picked the paper up: the upload screen moves it from Queued to Reading PDF
+        from app.pipeline.progress import mark_extraction_started
+        await mark_extraction_started(exam_id)
 
         log.info(
             f"Invoking LangGraph pipeline across {total_pages} pages with max_concurrency=2..."

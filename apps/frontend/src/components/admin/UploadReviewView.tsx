@@ -165,6 +165,59 @@ function extractionPercent(extracted: number, total: number): number {
   return Math.floor((extracted / total) * 100);
 }
 
+/** The worker's step names (app/pipeline/progress.py), as the admin reads them. */
+const EXTRACTION_STEP_LABELS: Record<string, string> = {
+  EXTRACTING_DOCUMENT_WITH_DOCLING_OCR: 'Reading PDF',
+  PARSING_QUESTIONS: 'Finding questions',
+  SAVING_QUESTIONS: 'Saving questions',
+  FINALIZING_EXTRACTION: 'Finishing up',
+};
+
+/** A paper waiting on the extraction queue for a free worker. */
+function isWaitingForWorker(exam: ExamPipelineStatusItem): boolean {
+  return exam.stage1_status === 'QUEUED' && exam.stage1_queue_position != null;
+}
+
+/** Time since this attempt started, e.g. "45s" or "2m 05s"; empty when unknown or implausibly old. */
+function elapsedSince(iso?: string | null): string {
+  if (!iso) return '';
+  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 2 * 60 * 60) return '';
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+/** Percent shown for a paper: the worker's own progress while it runs, else the share extracted. */
+function liveExtractionPercent(exam: ExamPipelineStatusItem, extracted: number, total: number, running: boolean): number {
+  if (running && typeof exam.stage1_progress === 'number') {
+    return Math.max(0, Math.min(99, Math.floor(exam.stage1_progress)));
+  }
+  return extractionPercent(extracted, total);
+}
+
+/** The extraction badge's text: done, the running step, place in line, or waiting. */
+function extractionBadgeLabel(
+  exam: ExamPipelineStatusItem,
+  extracted: number,
+  total: number,
+  state: { completed: boolean; running: boolean; waiting: boolean; missing: boolean },
+): string {
+  if (state.completed) return `Extracted (${extracted}/${total} Qs)`;
+  if (state.waiting) {
+    const position = exam.stage1_queue_position || 0;
+    return position <= 1 ? 'Queued · next in line' : `Queued · ${position - 1} ahead`;
+  }
+  if (state.running) {
+    const step = EXTRACTION_STEP_LABELS[(exam.stage1_step || '').toUpperCase()];
+    if (step === 'Saving questions') return `Saving questions (${extracted}/${total})`;
+    const elapsed = elapsedSince(exam.stage1_started_at);
+    const text = step || `Extracting (${extracted}/${total} Qs)`;
+    return elapsed ? `${text} · ${elapsed}` : text;
+  }
+  if (state.missing) return 'Missing Paper';
+  return `Queued (${extracted}/${total} Qs)`;
+}
+
 // ----------------------------------------------------------------------
 function TableRowItem({
   exam,
@@ -215,6 +268,10 @@ function TableRowItem({
     ['PROCESSING', 'EXTRACTING', 'RUNNING', 'INITIALIZING', 'PARSING_PDF'].includes((exam.status || '').toUpperCase()) ||
     ['PROCESSING', 'EXTRACTING', 'RUNNING', 'INITIALIZING'].includes((exam.overall_status || '').toUpperCase())
   );
+  // Waiting for a worker still counts as extracting for the actions, but shows as Queued
+  const isWaiting = !s1Completed && isWaitingForWorker(exam);
+  const showRunning = isExtracting && !isWaiting;
+  const percent = liveExtractionPercent(exam, ext, total, showRunning);
 
   const isPipelineComplete =
     !isExtracting &&
@@ -280,14 +337,16 @@ function TableRowItem({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 5,
-                backgroundColor: s1Completed ? 'var(--status-success-bg)' : isExtracting ? 'var(--status-warning-bg)' : s1Missing ? '#FEF2F2' : 'var(--bg-hover)',
-                color: s1Completed ? '#15803D' : isExtracting ? 'var(--status-warning)' : s1Missing ? '#B42318' : 'var(--text-muted)',
-                border: `1px solid ${s1Completed ? '#86EFAC' : isExtracting ? '#FDE68A' : s1Missing ? '#FECDCA' : 'var(--border-color)'}`,
+                backgroundColor: s1Completed ? 'var(--status-success-bg)' : showRunning ? 'var(--status-warning-bg)' : s1Missing ? '#FEF2F2' : 'var(--bg-hover)',
+                color: s1Completed ? '#15803D' : showRunning ? 'var(--status-warning)' : s1Missing ? '#B42318' : 'var(--text-muted)',
+                border: `1px solid ${s1Completed ? '#86EFAC' : showRunning ? '#FDE68A' : s1Missing ? '#FECDCA' : 'var(--border-color)'}`,
               }}
             >
               {s1Completed ? (
                 <CheckCircle2 size={12} />
-              ) : isExtracting ? (
+              ) : isWaiting ? (
+                <Clock size={12} />
+              ) : showRunning ? (
                 <Loader2 size={12} className="animate-spin" />
               ) : s1Missing ? (
                 <AlertCircle size={12} />
@@ -295,17 +354,11 @@ function TableRowItem({
                 <FileText size={12} />
               )}
               <span>
-                {s1Completed
-                  ? `Extracted (${ext}/${total} Qs)`
-                  : isExtracting
-                  ? `Extracting (${ext}/${total} Qs)`
-                  : s1Missing
-                  ? 'Missing Paper'
-                  : `Queued (${ext}/${total} Qs)`}
+                {extractionBadgeLabel(exam, ext, total, { completed: s1Completed, running: showRunning, waiting: isWaiting, missing: s1Missing })}
               </span>
             </span>
-            <span style={{ fontSize: 11, fontWeight: 700, color: s1Completed ? '#15803D' : isExtracting ? 'var(--status-warning)' : 'var(--text-muted)' }}>
-              {extractionPercent(ext, total)}%
+            <span style={{ fontSize: 11, fontWeight: 700, color: s1Completed ? '#15803D' : showRunning ? 'var(--status-warning)' : 'var(--text-muted)' }}>
+              {percent}%
             </span>
           </div>
 
@@ -314,8 +367,8 @@ function TableRowItem({
             <div
               style={{
                 height: '100%',
-                width: `${extractionPercent(ext, total)}%`,
-                backgroundColor: s1Completed ? 'var(--status-success)' : isExtracting ? 'var(--status-warning)' : 'var(--text-disabled)',
+                width: `${percent}%`,
+                backgroundColor: s1Completed ? 'var(--status-success)' : showRunning ? 'var(--status-warning)' : 'var(--text-disabled)',
                 transition: 'width 300ms ease-out',
               }}
             />
@@ -472,6 +525,9 @@ function MobilePipelineCard({
     ['PROCESSING', 'EXTRACTING', 'RUNNING', 'INITIALIZING', 'PARSING_PDF'].includes((exam.status || '').toUpperCase()) ||
     ['PROCESSING', 'EXTRACTING', 'RUNNING', 'INITIALIZING'].includes((exam.overall_status || '').toUpperCase())
   );
+  // Waiting for a worker still counts as extracting for the actions, but shows as Queued
+  const isWaiting = !s1Completed && isWaitingForWorker(exam);
+  const showRunning = isExtracting && !isWaiting;
 
   const isPipelineComplete =
     !isExtracting &&
@@ -484,7 +540,7 @@ function MobilePipelineCard({
       (exam.status || '').toUpperCase() === 'PUBLISHED' ||
       (exam.status || '').toUpperCase() === 'PENDING_HUMAN_REVIEW');
 
-  const percent = extractionPercent(ext, total);
+  const percent = liveExtractionPercent(exam, ext, total, showRunning);
 
   return (
     <div
@@ -531,14 +587,16 @@ function MobilePipelineCard({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
-              backgroundColor: s1Completed ? 'var(--status-success-bg)' : isExtracting ? 'var(--status-warning-bg)' : s1Missing ? '#FEF2F2' : 'var(--bg-hover)',
-              color: s1Completed ? '#15803D' : isExtracting ? 'var(--status-warning)' : s1Missing ? '#B42318' : 'var(--text-muted)',
-              border: `1px solid ${s1Completed ? '#86EFAC' : isExtracting ? '#FDE68A' : s1Missing ? '#FECDCA' : 'var(--border-color)'}`,
+              backgroundColor: s1Completed ? 'var(--status-success-bg)' : showRunning ? 'var(--status-warning-bg)' : s1Missing ? '#FEF2F2' : 'var(--bg-hover)',
+              color: s1Completed ? '#15803D' : showRunning ? 'var(--status-warning)' : s1Missing ? '#B42318' : 'var(--text-muted)',
+              border: `1px solid ${s1Completed ? '#86EFAC' : showRunning ? '#FDE68A' : s1Missing ? '#FECDCA' : 'var(--border-color)'}`,
             }}
           >
             {s1Completed ? (
               <CheckCircle2 size={11} />
-            ) : isExtracting ? (
+            ) : isWaiting ? (
+              <Clock size={11} />
+            ) : showRunning ? (
               <Loader2 size={11} className="animate-spin" />
             ) : s1Missing ? (
               <AlertCircle size={11} />
@@ -546,16 +604,10 @@ function MobilePipelineCard({
               <FileText size={11} />
             )}
             <span>
-              {s1Completed
-                ? `Extracted (${ext}/${total} Qs)`
-                : isExtracting
-                ? `Extracting (${ext}/${total} Qs)`
-                : s1Missing
-                ? 'Missing Paper'
-                : `Queued (${ext}/${total} Qs)`}
+              {extractionBadgeLabel(exam, ext, total, { completed: s1Completed, running: showRunning, waiting: isWaiting, missing: s1Missing })}
             </span>
           </span>
-          <span style={{ fontSize: 11.5, fontWeight: 700, color: s1Completed ? '#15803D' : isExtracting ? 'var(--status-warning)' : 'var(--text-muted)' }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: s1Completed ? '#15803D' : showRunning ? 'var(--status-warning)' : 'var(--text-muted)' }}>
             {percent}%
           </span>
         </div>
@@ -566,7 +618,7 @@ function MobilePipelineCard({
             style={{
               height: '100%',
               width: `${percent}%`,
-              backgroundColor: s1Completed ? 'var(--status-success)' : isExtracting ? 'var(--status-warning)' : 'var(--text-disabled)',
+              backgroundColor: s1Completed ? 'var(--status-success)' : showRunning ? 'var(--status-warning)' : 'var(--text-disabled)',
               transition: 'width 300ms ease-out',
             }}
           />
@@ -841,19 +893,18 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
             if (updated) setSelectedExam(updated);
           }
 
-          const hasActive = data.some(
+          // Papers waiting for a worker or being extracted: keep their badges live
+          const activeTasks = data.filter(
             (e) =>
+              e.stage1_status === 'IN_PROGRESS' ||
+              isWaitingForWorker(e) ||
               (e.status || '').toUpperCase().includes('PROCESSING') ||
               (e.status || '').toUpperCase().includes('IN_PROGRESS') ||
               (e.overall_status || '').toUpperCase().includes('PROCESSING')
           );
-
-          const activeTasks = data.filter((e) =>
-            (e.status || '').toUpperCase().includes('PROCESSING') ||
-            (e.status || '').toUpperCase().includes('IN_PROGRESS')
-          );
-          const maxProgress = activeTasks.length > 0
-            ? Math.max(...activeTasks.map((t) => (t.stage3_status === 'COMPLETED' ? 95 : t.stage2_status === 'COMPLETED' ? 66 : 33)))
+          const hasActive = activeTasks.length > 0;
+          const maxProgress = hasActive
+            ? Math.max(...activeTasks.map((t) => t.stage1_progress ?? 0))
             : 0;
 
           return {
@@ -869,7 +920,8 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
       {
         initialDelayMs: 8000,
         minDelayMs: 3000,
-        maxDelayMs: 30000,
+        // While anything is queued or extracting, refresh at least every 10 s
+        maxDelayMs: 10000,
         idleDelayMs: 35000,
         activeDecayStepMs: 2000,
       }
