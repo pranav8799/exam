@@ -29,6 +29,10 @@ MODEL_PRICES_USD_PER_M: Dict[str, Dict[str, float]] = {
     "gemini-2.5-flash": {"input": 0.30, "cached_input": 0.03, "output": 2.50},
     "gemini-2.5-flash-lite": {"input": 0.10, "cached_input": 0.01, "output": 0.40},
     "gemini-2.5-pro": {"input": 1.25, "cached_input": 0.125, "output": 10.00},
+    # Gemini Developer API list prices (https://ai.google.dev/gemini-api/docs/pricing), used for translation.
+    # gemini-3.8-flash is $0.75 / $3.75 until 2026-12-31; the 2027 price is used so budgets never under-count.
+    "gemini-3.8-flash": {"input": 1.50, "cached_input": 0.15, "output": 7.50},
+    "gemini-3.5-flash-lite": {"input": 0.30, "cached_input": 0.03, "output": 2.50},
 }
 
 # What the current request is for; set by llm_usage_scope() around a unit of work
