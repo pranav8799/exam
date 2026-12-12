@@ -243,7 +243,15 @@ class Settings(BaseSettings):
     )
     TRANSLATION_ENGINE: str = Field(
         default="open_source",
-        description="Translation engine to use: 'open_source' (local offline MarianMT models) or 'google' (Google Cloud Translation API).",
+        description="Translation engine to use: 'open_source' (local offline MarianMT models), 'gemini_api' (Gemini Developer API with GEMINI_API_KEY) or 'google' (Google Cloud Translation API / Vertex AI).",
+    )
+    GEMINI_TRANSLATION_MODEL: str = Field(
+        default="gemini-3.8-flash",
+        description="Gemini Developer API model used when TRANSLATION_ENGINE is 'gemini_api'. Flash-Lite is cheaper but made wrong Marathi option translations in testing.",
+    )
+    GEMINI_TRANSLATION_THINKING_LEVEL: Optional[str] = Field(
+        default="low",
+        description="thinkingLevel sent with translation requests ('low' = no hidden reasoning tokens on gemini-3.8-flash). Empty = model default.",
     )
     OPENAI_API_KEY: Optional[str] = Field(default=None)
     OPENAI_MODEL_NAME: str = Field(default="gpt-4.1")

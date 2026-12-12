@@ -49,6 +49,9 @@ class QuestionTranslationService:
         elif getattr(self.settings, "TRANSLATION_ENGINE", "open_source") == "open_source":
             from app.services.open_source_translation_service import OpenSourceTranslationService
             self.translator = OpenSourceTranslationService()
+        elif self.settings.TRANSLATION_ENGINE == "gemini_api":
+            from app.services.gemini_api_translation_service import GeminiApiTranslationService
+            self.translator = GeminiApiTranslationService()
         else:
             self.translator = GoogleTranslationService()
 
@@ -264,11 +267,21 @@ class QuestionTranslationService:
                 )
                 unique_texts = list(dict.fromkeys(t for t in all_raw_texts if t and str(t).strip()))
                 trans_dict = {}
+                failed: Set[str] = set()
                 if unique_texts:
                     translated_list = await self.translator.translate_batch(
                         unique_texts, target_language=target_iso, source_language="en"
                     )
                     trans_dict = dict(zip(unique_texts, translated_list))
+                    # Texts the translator reports as failed are not saved, so the next run retries
+                    # them instead of storing the English as the translation
+                    reported = getattr(self.translator, "failed_texts", None)
+                    failed = set(reported) if isinstance(reported, (set, frozenset, list, tuple)) else set()
+                    if failed:
+                        log.warning(f"{len(failed)} {target_enum} text(s) for Exam #{exam_id} failed to translate; left for retry.")
+                missing_qs = [q for q in missing_qs if q_eng_text.get(q.id, "") not in failed]
+                missing_opts = [o for o in missing_opts if opt_eng_text.get(o.id, "") not in failed]
+                missing_passes = [p for p in missing_passes if pass_eng_text.get(p.id, "") not in failed]
 
                 to_insert_qt = []
                 for q in missing_qs:
