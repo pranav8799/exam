@@ -4,7 +4,12 @@ import asyncio
 from pathlib import Path
 from typing import Optional
 from sqlmodel import select
-from app.tasks.celery_app import celery_app
+from celery.exceptions import SoftTimeLimitExceeded
+from app.tasks.celery_app import (
+    celery_app,
+    EXTRACTION_SOFT_TIME_LIMIT_SECONDS,
+    EXTRACTION_TIME_LIMIT_SECONDS,
+)
 from app.config.settings import get_settings
 from app.config.logger import setup_logger, TaskLoggerAdapter
 from app.db.session import managed_async_session, async_init_db
@@ -17,7 +22,27 @@ from app.core.cleanup import cleanup_file
 logger = setup_logger("TaskRunner")
 
 
-@celery_app.task(name="process_exam_pdf_task")
+async def mark_extraction_timed_out(exam_id_str: str, limit_seconds: int) -> None:
+    """Records a run stopped by its time limit as FAILED, so the paper doesn't show as running forever."""
+    if not str(exam_id_str).isdigit():
+        return
+    from app.services.pipeline_management_service import PipelineManagementService
+    async with managed_async_session() as session:
+        await PipelineManagementService(session).update_pipeline_status(
+            exam_id=int(exam_id_str),
+            pipeline_type="DOCUMENT_EXTRACTION",
+            status="FAILED",
+            current_step="TIMED_OUT",
+            progress_percent=0.0,
+            error_log=f"Question extraction stopped after {limit_seconds // 60} minutes (time limit). Retry the paper.",
+        )
+
+
+@celery_app.task(
+    name="process_exam_pdf_task",
+    soft_time_limit=EXTRACTION_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=EXTRACTION_TIME_LIMIT_SECONDS,
+)
 def process_exam_pdf_task(
     exam_id_str: str,
     pdf_path: str,
@@ -31,15 +56,25 @@ def process_exam_pdf_task(
     log.info(
         f"⚡ [CELERY WORKER DISPATCH] Processing PDF '{Path(pdf_path).name}' (Task ID: {t_id})"
     )
-    return asyncio.run(
-        async_process_exam_pdf(
-            exam_id_str,
-            pdf_path,
-            exam_title,
-            task_id=t_id,
-            execution_engine="Celery Worker",
+    try:
+        return asyncio.run(
+            async_process_exam_pdf(
+                exam_id_str,
+                pdf_path,
+                exam_title,
+                task_id=t_id,
+                execution_engine="Celery Worker",
+            )
         )
-    )
+    except SoftTimeLimitExceeded:
+        log.error(
+            f"⏱️ [EXTRACTION TIMED OUT] '{Path(pdf_path).name}' passed {EXTRACTION_SOFT_TIME_LIMIT_SECONDS}s; marking it FAILED."
+        )
+        try:
+            asyncio.run(mark_extraction_timed_out(exam_id_str, EXTRACTION_SOFT_TIME_LIMIT_SECONDS))
+        except Exception as db_err:
+            log.error(f"Could not record the timeout for exam '{exam_id_str}': {db_err}")
+        raise
 
 
 async def async_process_exam_pdf(
