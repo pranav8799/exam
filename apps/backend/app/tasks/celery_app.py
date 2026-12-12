@@ -50,12 +50,15 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_track_started=True,
+    # Each queue needs its own routing key: a Queue declared without one gets the default key
+    # ("celery"), and Redis then copies every message into all three queues
     task_queues=(
-        Queue(EXTRACTION_QUEUE),
-        Queue(TRANSLATION_QUEUE),
-        Queue(DEFAULT_QUEUE),
+        Queue(EXTRACTION_QUEUE, routing_key=EXTRACTION_QUEUE),
+        Queue(TRANSLATION_QUEUE, routing_key=TRANSLATION_QUEUE),
+        Queue(DEFAULT_QUEUE, routing_key=DEFAULT_QUEUE),
     ),
     task_default_queue=DEFAULT_QUEUE,
+    task_default_routing_key=DEFAULT_QUEUE,
     task_routes={
         "process_exam_pdf_task": {"queue": EXTRACTION_QUEUE},
         "sync_exam_s3_task": {"queue": EXTRACTION_QUEUE},

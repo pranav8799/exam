@@ -95,3 +95,29 @@ def test_extraction_success_is_not_marked_failed(monkeypatch):
 
     assert exam_tasks.process_exam_pdf_task.run("42", "uploads/paper.pdf")["status"] == "SUCCESS"
     assert marked == []
+
+
+def test_each_queue_has_its_own_routing_key():
+    # A Queue declared without a routing key gets the default ("celery"); on Redis every message
+    # then lands in all queues sharing that key and runs once per queue
+    keys = {q.name: q.routing_key for q in celery_app.conf.task_queues}
+    assert keys == {"extraction": "extraction", "translation": "translation", "celery": "celery"}
+
+
+def test_a_published_job_lands_in_exactly_one_queue():
+    """Publishes the way Celery does (the routed queue's exchange and routing key) through kombu's
+    in-memory transport, which routes like the Redis transport, and counts the copies per queue."""
+    from kombu import Connection, Producer
+
+    queues = list(celery_app.conf.task_queues)
+    with Connection("memory://") as conn:
+        channel = conn.channel()
+        for queue in queues:
+            queue(channel).declare()
+            channel.queue_purge(queue.name)
+        producer = Producer(channel)
+        for task_name in ("process_exam_pdf_task", "translate_exam_questions_task"):
+            routed = celery_app.amqp.router.route({}, task_name)["queue"]
+            producer.publish({"task": task_name}, exchange=routed.exchange, routing_key=routed.routing_key)
+        sizes = {q.name: channel._size(q.name) for q in queues}
+    assert sizes == {"extraction": 1, "translation": 1, "celery": 0}
