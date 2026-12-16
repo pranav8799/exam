@@ -43,6 +43,7 @@ from app.routers.feedback import router as feedback_router
 from app.routers.roles import router as roles_router
 from app.routers.teacher import teacher_router, admin_teacher_router
 from app.routers.current_affairs import router as current_affairs_router, public_router as public_current_affairs_router
+from app.routers.current_affairs_uploads import router as current_affairs_uploads_router
 from app.routers.exam_types import router as exam_types_router
 from app.routers.admin_notifications import router as admin_notifications_router
 from app.routers.challenges import router as challenges_router
@@ -279,6 +280,8 @@ app.include_router(feedback_router, prefix=settings.API_V1_STR)
 app.include_router(roles_router, prefix=settings.API_V1_STR)
 app.include_router(teacher_router, prefix=settings.API_V1_STR)
 app.include_router(admin_teacher_router, prefix=settings.API_V1_STR)
+# Before current_affairs_router: /current-affairs/uploads must not be read as /current-affairs/{id}
+app.include_router(current_affairs_uploads_router, prefix=settings.API_V1_STR)
 app.include_router(current_affairs_router, prefix=settings.API_V1_STR)
 app.include_router(public_current_affairs_router, prefix=settings.API_V1_STR)
 app.include_router(exam_types_router, prefix=settings.API_V1_STR)

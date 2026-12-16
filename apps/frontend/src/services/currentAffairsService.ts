@@ -9,18 +9,66 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
+/** news = hand-written daily article; the other three are extracted from uploaded PDFs. */
+export type CurrentAffairKind = 'news' | 'prelims' | 'mains' | 'one_liner';
+
+export const KIND_LABELS: Record<Exclude<CurrentAffairKind, 'news'>, string> = {
+  prelims: 'Prelims Facts',
+  mains: 'Mains Analysis',
+  one_liner: 'Mains One-liners',
+};
+
+export interface PrelimsData {
+  why_in_news: string;
+  background: string[];
+  key_facts: string[];
+}
+export interface MainsPoint {
+  text: string;
+  sub: string[];
+}
+export interface MainsData {
+  introduction: string[];
+  sections: { heading: string; points: MainsPoint[] }[];
+  conclusion: string[];
+  practice_questions: { number: number; text: string; marks: number | null; words: number | null }[];
+}
+export interface OneLinerData {
+  number: number | null;
+  question: string;
+  answer: string;
+}
+
 export interface CurrentAffairItem {
   id: number;
   title: string;
   /** Markdown */
   content: string;
+  /** PDF items: Subject */
   topic: string | null;
+  /** PDF items: Microtheme */
   subtopic: string | null;
   /** YYYY-MM-DD */
   date: string;
   created_at: string;
   updated_at: string;
   is_published: boolean;
+  kind?: CurrentAffairKind;
+  gs_paper?: string | null;
+  nano_theme?: string | null;
+  source?: string | null;
+  data?: PrelimsData | MainsData | OneLinerData | Record<string, unknown> | null;
+  position?: number | null;
+}
+
+/** An item without its text, for the date picker and the archive. */
+export interface CurrentAffairIndexItem {
+  id: number;
+  date: string;
+  title: string;
+  topic: string | null;
+  subtopic: string | null;
+  nano_theme: string | null;
 }
 
 export interface SavedCurrentAffair extends CurrentAffairItem {
@@ -34,6 +82,27 @@ async function call<T>(path: string, init: RequestInit, failMessage: string): Pr
 }
 
 export const fetchCurrentAffairs = () => call<CurrentAffairItem[]>('/', { method: 'GET' }, 'Could not load current affairs');
+
+/** Published items of one section on one day (YYYY-MM-DD), in the order of their PDF. */
+export const fetchCurrentAffairsOn = (kind: CurrentAffairKind, date: string) =>
+  call<CurrentAffairItem[]>(`/?kind=${kind}&date=${encodeURIComponent(date)}`, { method: 'GET' }, 'Could not load this day');
+
+/** Every published item of one section, without its text. */
+export const fetchCurrentAffairsIndex = (kind: CurrentAffairKind) =>
+  call<CurrentAffairIndexItem[]>(`/index?kind=${kind}`, { method: 'GET' }, 'Could not load the archive');
+
+export interface TaggedPyqs<Q = unknown> {
+  /** exact: same Subject › Microtheme › Nano-Theme; microtheme: same Subject › Microtheme only */
+  match: 'exact' | 'microtheme' | 'none';
+  subject: string | null;
+  microtheme: string | null;
+  nano_theme: string | null;
+  items: Q[];
+  total: number;
+}
+
+export const fetchTaggedPyqs = <Q,>(id: number) =>
+  call<TaggedPyqs<Q>>(`/${id}/pyqs`, { method: 'GET' }, 'Could not load PYQs');
 
 export const fetchCurrentAffairBookmarks = () =>
   call<SavedCurrentAffair[]>('/bookmarks', { method: 'GET' }, 'Could not load your saved articles');
@@ -64,3 +133,87 @@ export function articleSource(markdown: string): string | null {
   const m = /^\s*source\s*:\s*(.+)$/im.exec(markdown || '');
   return m ? m[1].trim() : null;
 }
+
+/* ── Admin: PDF uploads ── */
+
+export interface CaUploadItem {
+  id: number;
+  position: number | null;
+  date: string;
+  title: string;
+  gs_paper: string | null;
+  subject: string | null;
+  microtheme: string | null;
+  nano_theme: string | null;
+  source: string | null;
+  is_published: boolean;
+  content: string;
+  data: Record<string, unknown> | null;
+}
+
+export interface CaUploadSummary {
+  id: number;
+  kind: Exclude<CurrentAffairKind, 'news'>;
+  kind_label: string;
+  filename: string;
+  default_date: string;
+  pdf_month: string | null;
+  status: 'draft' | 'published';
+  item_count: number;
+  warnings: string[];
+  created_at: string;
+  published_at: string | null;
+  /** YYYY-MM-DD -> number of items */
+  dates: Record<string, number>;
+}
+
+export interface CaUploadDetail extends CaUploadSummary {
+  items: CaUploadItem[];
+}
+
+export class CaUploadError extends Error {
+  constructor(message: string, public status: number, public duplicateOf?: number) {
+    super(message);
+  }
+}
+
+async function adminCall<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = localStorage.getItem('access_token');
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (init.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  const res = await guardedFetch(`${CA_API}/uploads${path}`, { ...init, headers });
+  if (!res.ok) {
+    let detail: unknown = null;
+    try {
+      detail = (await res.json()).detail;
+    } catch {
+      /* not JSON */
+    }
+    if (detail && typeof detail === 'object' && 'message' in (detail as Record<string, unknown>)) {
+      const d = detail as { message: string; upload_id?: number };
+      throw new CaUploadError(d.message, res.status, d.upload_id);
+    }
+    const text = typeof detail === 'string' ? detail : `Request failed (${res.status})`;
+    throw new CaUploadError(text, res.status);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function uploadCurrentAffairsPdf(kind: string, defaultDate: string, file: File, allowDuplicate = false) {
+  const form = new FormData();
+  form.append('kind', kind);
+  form.append('default_date', defaultDate);
+  form.append('allow_duplicate', String(allowDuplicate));
+  form.append('file', file);
+  return adminCall<CaUploadDetail>('', { method: 'POST', body: form });
+}
+
+export const listCurrentAffairsUploads = () => adminCall<CaUploadSummary[]>('');
+export const getCurrentAffairsUpload = (id: number) => adminCall<CaUploadDetail>(`/${id}`);
+export const updateCurrentAffairsUploadItems = (id: number, dates: { id: number; date: string }[], removeIds: number[] = []) =>
+  adminCall<CaUploadDetail>(`/${id}/items`, { method: 'PATCH', body: JSON.stringify({ dates, remove_ids: removeIds }) });
+export const publishCurrentAffairsUpload = (id: number) => adminCall<CaUploadDetail>(`/${id}/publish`, { method: 'POST' });
+export const unpublishCurrentAffairsUpload = (id: number) => adminCall<CaUploadDetail>(`/${id}/unpublish`, { method: 'POST' });
+export const deleteCurrentAffairsUpload = (id: number) =>
+  adminCall<{ status: string; items_deleted: number }>(`/${id}`, { method: 'DELETE' });

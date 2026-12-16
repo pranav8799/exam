@@ -1,6 +1,44 @@
 import React, { useState, useEffect } from 'react';
+import { CurrentAffairsPdfUploads } from './CurrentAffairsPdfUploads';
+
+type ManagerTab = 'news' | 'pdf';
 
 export function CurrentAffairsManager() {
+  const [tab, setTab] = useState<ManagerTab>('news');
+  return (
+    <div>
+      <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 16 }}>Manage Current Affairs</h2>
+      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: '1px solid #e5e7eb' }}>
+        {([
+          ['news', 'Daily news articles'],
+          ['pdf', 'Prelims Facts · Mains Analysis · One-liners (PDF)'],
+        ] as [ManagerTab, string][]).map(([key, text]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            style={{
+              padding: '10px 16px',
+              background: 'none',
+              border: 'none',
+              borderBottom: `3px solid ${tab === key ? 'var(--primary-red)' : 'transparent'}`,
+              marginBottom: -1,
+              fontWeight: 600,
+              color: tab === key ? '#111827' : '#6B7280',
+              cursor: 'pointer',
+            }}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      {tab === 'news' ? <NewsArticlesManager /> : <CurrentAffairsPdfUploads />}
+    </div>
+  );
+}
+
+function NewsArticlesManager() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -112,8 +150,6 @@ export function CurrentAffairsManager() {
 
   return (
     <div>
-      <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 24 }}>Manage Current Affairs</h2>
-      
       {message && (
         <div style={{ 
           padding: '12px 16px', 
