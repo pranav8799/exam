@@ -406,3 +406,21 @@
 .ca-olq[aria-expanded='true']::after { content: ' ▴'; }
 .ca-ola { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--ca-gold); background: var(--ca-soft); border-radius: 0 6px 6px 0; color: var(--ca-blue-3); font-weight: 600; }
 .dark .ca-ola { color: var(--ca-text); }
+
+/* ── Current Affairs tab: every section of a day ── */
+.ca-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ca-sec { scroll-margin-top: 80px; margin-bottom: 8px; }
+.ca-sech {
+  display: flex; align-items: baseline; gap: 8px; margin: 22px 0 12px; padding-bottom: 8px;
+  border-bottom: 2px solid var(--ca-gold); font-family: var(--ca-serif); font-size: 19px; color: var(--ca-text);
+}
+.ca-sech span { font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ca-faint); }
+.ca-kind {
+  display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  letter-spacing: 0.02em; vertical-align: 1px; background: var(--ca-soft); color: var(--ca-gold-d);
+}
+.ca-kind.k-mains { background: #e8eefc; color: var(--ca-blue-3); }
+.dark .ca-kind.k-mains { background: #1f2b4d; color: #b8c7f5; }
+.ca-when { font-size: 12px; color: var(--ca-faint); }
+.ca-olbar { align-items: center; gap: 10px; }
+.ca-olbar .ca-when { margin-right: auto; }

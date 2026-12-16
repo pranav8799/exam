@@ -8,8 +8,18 @@ import {
   fetchCurrentAffairBookmarks,
   removeCurrentAffairBookmark,
   articleSummary,
+  formatStamp,
+  sectionLabel,
   SavedCurrentAffair,
 } from '../services/currentAffairsService';
+
+/** Which section a saved current-affairs item came from: colours match the Current Affairs page. */
+const SECTION_BADGE: Record<string, { bg: string; fg: string }> = {
+  news: { bg: '#0E1A33', fg: '#C9A227' },
+  prelims: { bg: '#F0ECDE', fg: '#8A6D0A' },
+  mains: { bg: '#E8EEFC', fg: '#1B3A8A' },
+  one_liner: { bg: '#E7F6EC', fg: '#166534' },
+};
 import {
   QuestionSolutionMarkdownCard,
   QuestionSolutionData,
@@ -445,7 +455,7 @@ function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolea
 
   const q = query.trim().toLowerCase();
   const shown = q
-    ? items.filter((i) => `${i.title} ${i.topic ?? ''} ${i.subtopic ?? ''} ${i.content}`.toLowerCase().includes(q))
+    ? items.filter((i) => `${sectionLabel(i.kind)} ${i.title} ${i.topic ?? ''} ${i.subtopic ?? ''} ${i.content}`.toLowerCase().includes(q))
     : items;
 
   if (loading && items.length === 0) {
@@ -519,6 +529,16 @@ function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolea
                   }}
                 >
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6, fontSize: 12 }}>
+                    <span
+                      title="Section it was saved from"
+                      style={{
+                        background: (SECTION_BADGE[a.kind || 'news'] || SECTION_BADGE.news).bg,
+                        color: (SECTION_BADGE[a.kind || 'news'] || SECTION_BADGE.news).fg,
+                        fontWeight: 800, padding: '2px 9px', borderRadius: 999, letterSpacing: '0.02em',
+                      }}
+                    >
+                      {sectionLabel(a.kind)}
+                    </span>
                     <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{formatCaDate(a.date)}</span>
                     {a.topic && (
                       <span style={{ background: '#0E1A33', color: '#C9A227', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.topic}</span>
@@ -526,7 +546,10 @@ function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolea
                     {a.subtopic && (
                       <span style={{ background: '#F0ECDE', color: '#10192E', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.subtopic}</span>
                     )}
-                    <span style={{ color: 'var(--text-muted)' }}>Saved {formatCaDate(a.bookmarked_at.slice(0, 10))}</span>
+                    {(a.published_at || a.created_at) && (
+                      <span style={{ color: 'var(--text-muted)' }}>Published {formatStamp(a.published_at || a.created_at)}</span>
+                    )}
+                    <span style={{ color: 'var(--text-muted)' }}>Saved {formatStamp(a.bookmarked_at) || formatCaDate(a.bookmarked_at.slice(0, 10))}</span>
                   </div>
                   <h3 style={{ fontFamily: "'Source Serif 4', Georgia, serif", fontSize: isMobile ? 16.5 : 18, fontWeight: 700, lineHeight: 1.3, margin: 0, color: 'var(--text-primary)' }}>
                     {a.title}

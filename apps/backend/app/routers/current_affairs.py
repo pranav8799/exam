@@ -1,5 +1,6 @@
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import case
 from sqlmodel import select, desc, func, asc
 from app.db.session import AsyncSession, get_async_session
 from app.core.deps import get_current_user, require_roles, require_admin_section
@@ -39,11 +40,14 @@ class CurrentAffairRead(BaseModel):
     source: Optional[str] = None
     data: Optional[Dict[str, Any]] = None
     position: Optional[int] = None
+    upload_id: Optional[int] = None
+    published_at: Optional[datetime] = None
 
 
 class CurrentAffairIndexItem(BaseModel):
     """Light entry for the date picker and archive: no article text."""
     id: int
+    kind: str = KIND_NEWS
     date: dt.date
     title: str
     topic: Optional[str]
@@ -51,10 +55,21 @@ class CurrentAffairIndexItem(BaseModel):
     nano_theme: Optional[str] = None
 
 
-def _check_kind(kind: str) -> str:
+KIND_ALL = "all"  # every section together (the "Current Affairs" tab)
+# Within a day: news articles, then Prelims Facts, Mains Analysis and One-liners
+_KIND_ORDER = case(*((CurrentAffair.kind == k, i) for i, k in enumerate(ALL_KINDS)), else_=len(ALL_KINDS))
+
+
+def _kind_filters(kind: str) -> list:
+    if kind == KIND_ALL:
+        return []
     if kind not in ALL_KINDS:
-        raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(ALL_KINDS)}")
-    return kind
+        raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(ALL_KINDS + (KIND_ALL,))}")
+    return [CurrentAffair.kind == kind]
+
+
+def _feed_order() -> tuple:
+    return (desc(CurrentAffair.date), _KIND_ORDER, asc(func.coalesce(CurrentAffair.position, 0)), desc(CurrentAffair.id))
 
 
 def _month_range(month: str) -> tuple[dt.date, dt.date]:
@@ -77,7 +92,8 @@ async def create_current_affair(
         topic=data.topic,
         subtopic=data.subtopic,
         date=data.date or datetime.now(timezone.utc).date(),
-        created_by_id=current_user.id
+        created_by_id=current_user.id,
+        published_at=datetime.now(timezone.utc),  # hand-written articles are published at once
     )
     session.add(affair)
     await session.commit()
@@ -86,43 +102,43 @@ async def create_current_affair(
 
 @router.get("/", response_model=List[CurrentAffairRead])
 async def list_current_affairs(
-    kind: str = Query(KIND_NEWS, description="news (default), prelims, mains or one_liner"),
+    kind: str = Query(KIND_NEWS, description="news (default), prelims, mains, one_liner, or all"),
     date: Optional[dt.date] = Query(None, description="Only this day (YYYY-MM-DD)"),
     month: Optional[str] = Query(None, description="Only this month (YYYY-MM)"),
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(get_current_user)
 ):
-    """Published items of one kind, newest day first; within a day in the order of their PDF."""
-    filters = [CurrentAffair.is_published == True, CurrentAffair.kind == _check_kind(kind)]
+    """Published items of one kind (or all), newest day first; within a day by section, then in the
+    order of their PDF."""
+    filters = [CurrentAffair.is_published == True, *_kind_filters(kind)]
     if date:
         filters.append(CurrentAffair.date == date)
     if month:
         start, end = _month_range(month)
         filters += [CurrentAffair.date >= start, CurrentAffair.date < end]
-    stmt = (
-        select(CurrentAffair)
-        .where(*filters)
-        .order_by(desc(CurrentAffair.date), asc(func.coalesce(CurrentAffair.position, 0)), desc(CurrentAffair.id))
-    )
+    stmt = select(CurrentAffair).where(*filters).order_by(*_feed_order())
     result = await session.exec(stmt)
     return result.all()
 
 
 @router.get("/index", response_model=List[CurrentAffairIndexItem])
 async def current_affairs_index(
-    kind: str = Query(..., description="news, prelims, mains or one_liner"),
+    kind: str = Query(..., description="news, prelims, mains, one_liner, or all"),
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Every published item of one kind without its text: which days have items (date picker,
-    previous/next day) and the month-wise archive."""
+    """Every published item of one kind (or all) without its text: which days have items (date
+    picker, previous/next day) and the month-wise archive."""
     stmt = (
-        select(CurrentAffair.id, CurrentAffair.date, CurrentAffair.title, CurrentAffair.topic, CurrentAffair.subtopic, CurrentAffair.nano_theme)
-        .where(CurrentAffair.is_published == True, CurrentAffair.kind == _check_kind(kind))
-        .order_by(desc(CurrentAffair.date), asc(func.coalesce(CurrentAffair.position, 0)), desc(CurrentAffair.id))
+        select(CurrentAffair.id, CurrentAffair.kind, CurrentAffair.date, CurrentAffair.title, CurrentAffair.topic, CurrentAffair.subtopic, CurrentAffair.nano_theme)
+        .where(CurrentAffair.is_published == True, *_kind_filters(kind))
+        .order_by(*_feed_order())
     )
     rows = (await session.exec(stmt)).all()
-    return [CurrentAffairIndexItem(id=i, date=d, title=t, topic=tp, subtopic=st, nano_theme=n) for i, d, t, tp, st, n in rows]
+    return [
+        CurrentAffairIndexItem(id=i, kind=k, date=d, title=t, topic=tp, subtopic=st, nano_theme=n)
+        for i, k, d, t, tp, st, n in rows
+    ]
 
 class CurrentAffairBookmarkRead(CurrentAffairRead):
     bookmarked_at: datetime
@@ -249,7 +265,8 @@ async def update_current_affair(
             affair.date = dt.datetime.strptime(data.date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
         else:
             affair.date = data.date
-            
+    affair.updated_at = datetime.now(timezone.utc)
+
     session.add(affair)
     await session.commit()
     await session.refresh(affair)

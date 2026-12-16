@@ -5,7 +5,21 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Ico } from '../components/common/Icons';
 import { ArrowLeft, Bookmark } from 'lucide-react';
-import { addCurrentAffairBookmark, fetchCurrentAffairBookmarks, removeCurrentAffairBookmark } from '../services/currentAffairsService';
+import {
+  addCurrentAffairBookmark,
+  fetchCurrentAffairBookmarks,
+  formatStamp,
+  removeCurrentAffairBookmark,
+  sectionLabel,
+} from '../services/currentAffairsService';
+
+/** Section colours, as on the Current Affairs page and in Bookmarks */
+const SECTION_BADGE: Record<string, { bg: string; fg: string }> = {
+  news: { bg: '#0E1A33', fg: '#C9A227' },
+  prelims: { bg: '#F0ECDE', fg: '#8A6D0A' },
+  mains: { bg: '#E8EEFC', fg: '#1B3A8A' },
+  one_liner: { bg: '#E7F6EC', fg: '#166534' },
+};
 
 export function CurrentAffairsDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -90,6 +104,18 @@ export function CurrentAffairsDetailPage() {
           </div>
         ) : (
           <div style={{ backgroundColor: 'var(--bg-card)', padding: 'clamp(18px, 4vw, 32px)', borderRadius: 12, boxShadow: 'var(--shadow-color-base)', border: '1px solid var(--border-default)' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+              <span
+                style={{
+                  background: (SECTION_BADGE[affair.kind || 'news'] || SECTION_BADGE.news).bg,
+                  color: (SECTION_BADGE[affair.kind || 'news'] || SECTION_BADGE.news).fg,
+                  fontSize: 12, fontWeight: 800, padding: '3px 10px', borderRadius: 999, letterSpacing: '0.02em',
+                }}
+              >
+                {sectionLabel(affair.kind)}
+              </span>
+              {affair.gs_paper && <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>{affair.gs_paper}</span>}
+            </div>
             <h1 style={{ margin: '0 0 16px 0', fontSize: 'clamp(22px, 4vw, 28px)', color: 'var(--text-primary)', lineHeight: 1.3 }}>{affair.title}</h1>
             
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 32, paddingBottom: 24, borderBottom: '1px solid var(--border-default)' }}>
@@ -98,8 +124,11 @@ export function CurrentAffairsDetailPage() {
               </span>
               {affair.topic && (
                 <span style={{ fontSize: 12, padding: '4px 12px', backgroundColor: 'var(--bg-subtle)', borderRadius: 16, color: 'var(--text-primary)', fontWeight: 500 }}>
-                  {affair.topic} {affair.subtopic && ` • ${affair.subtopic}`}
+                  {[affair.topic, affair.subtopic, affair.nano_theme].filter(Boolean).join(' › ')}
                 </span>
+              )}
+              {(affair.published_at || affair.created_at) && (
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Published {formatStamp(affair.published_at || affair.created_at)}</span>
               )}
               <button
                 type="button"

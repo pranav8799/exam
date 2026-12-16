@@ -1,7 +1,7 @@
 """Columns and table for current-affairs PDF uploads (Prelims Facts, Mains Analysis, One-liners).
 
 Run on startup for PostgreSQL databases that are not migrated by Alembic; migration 083 holds the
-same statements. Every statement is idempotent.
+same statements (084 the timestamps). Every statement is idempotent.
 """
 
 CURRENT_AFFAIRS_PDF_IMPORT_SQL = [
@@ -31,4 +31,17 @@ CURRENT_AFFAIRS_PDF_IMPORT_SQL = [
     "ALTER TABLE current_affairs ADD COLUMN IF NOT EXISTS position INTEGER",
     "CREATE INDEX IF NOT EXISTS ix_current_affairs_kind_date ON current_affairs(kind, date)",
     "CREATE INDEX IF NOT EXISTS ix_current_affairs_upload_id ON current_affairs(upload_id)",
+]
+
+# Migration 084: when a PDF was extracted and when each item was published. The UPDATEs only
+# fill rows that have no value yet, so running them on every startup is cheap and safe.
+CURRENT_AFFAIRS_TIMESTAMPS_SQL = [
+    "ALTER TABLE current_affair_uploads ADD COLUMN IF NOT EXISTS extracted_at TIMESTAMPTZ",
+    "ALTER TABLE current_affairs ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ",
+    "UPDATE current_affair_uploads SET extracted_at = created_at WHERE extracted_at IS NULL",
+    """UPDATE current_affairs ca SET published_at = COALESCE(u.published_at, ca.created_at)
+       FROM current_affair_uploads u
+       WHERE ca.upload_id = u.id AND ca.is_published AND ca.published_at IS NULL""",
+    """UPDATE current_affairs SET published_at = created_at
+       WHERE upload_id IS NULL AND is_published AND published_at IS NULL""",
 ]

@@ -12,11 +12,31 @@ function authHeaders(): Record<string, string> {
 /** news = hand-written daily article; the other three are extracted from uploaded PDFs. */
 export type CurrentAffairKind = 'news' | 'prelims' | 'mains' | 'one_liner';
 
+/** A section, or every section together (the "Current Affairs" tab). */
+export type FeedKind = CurrentAffairKind | 'all';
+
 export const KIND_LABELS: Record<Exclude<CurrentAffairKind, 'news'>, string> = {
   prelims: 'Prelims Facts',
   mains: 'Mains Analysis',
   one_liner: 'Mains One-liners',
 };
+
+/** Which section an item belongs to, as students see it. */
+export const SECTION_LABELS: Record<CurrentAffairKind, string> = {
+  news: 'Current Affairs',
+  ...KIND_LABELS,
+};
+export const sectionLabel = (kind?: string | null) => SECTION_LABELS[(kind || 'news') as CurrentAffairKind] || 'Current Affairs';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "16 Dec 2026, 8:12 PM" in the reader's time zone; '' when there is no time. */
+export function formatStamp(iso?: string | null): string {
+  if (!iso) return '';
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return '';
+  const h = t.getHours() % 12 || 12;
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}, ${h}:${String(t.getMinutes()).padStart(2, '0')} ${t.getHours() < 12 ? 'AM' : 'PM'}`;
+}
 
 export interface PrelimsData {
   why_in_news: string;
@@ -59,11 +79,16 @@ export interface CurrentAffairItem {
   source?: string | null;
   data?: PrelimsData | MainsData | OneLinerData | Record<string, unknown> | null;
   position?: number | null;
+  /** The PDF upload it was extracted from */
+  upload_id?: number | null;
+  /** When students could first see it */
+  published_at?: string | null;
 }
 
 /** An item without its text, for the date picker and the archive. */
 export interface CurrentAffairIndexItem {
   id: number;
+  kind: CurrentAffairKind;
   date: string;
   title: string;
   topic: string | null;
@@ -84,11 +109,11 @@ async function call<T>(path: string, init: RequestInit, failMessage: string): Pr
 export const fetchCurrentAffairs = () => call<CurrentAffairItem[]>('/', { method: 'GET' }, 'Could not load current affairs');
 
 /** Published items of one section on one day (YYYY-MM-DD), in the order of their PDF. */
-export const fetchCurrentAffairsOn = (kind: CurrentAffairKind, date: string) =>
+export const fetchCurrentAffairsOn = (kind: FeedKind, date: string) =>
   call<CurrentAffairItem[]>(`/?kind=${kind}&date=${encodeURIComponent(date)}`, { method: 'GET' }, 'Could not load this day');
 
 /** Every published item of one section, without its text. */
-export const fetchCurrentAffairsIndex = (kind: CurrentAffairKind) =>
+export const fetchCurrentAffairsIndex = (kind: FeedKind) =>
   call<CurrentAffairIndexItem[]>(`/index?kind=${kind}`, { method: 'GET' }, 'Could not load the archive');
 
 export interface TaggedPyqs<Q = unknown> {
@@ -149,6 +174,11 @@ export interface CaUploadItem {
   is_published: boolean;
   content: string;
   data: Record<string, unknown> | null;
+  /** extracted from the PDF */
+  created_at: string;
+  /** last change (date moved, published, …) */
+  updated_at: string;
+  published_at: string | null;
 }
 
 export interface CaUploadSummary {
@@ -161,8 +191,11 @@ export interface CaUploadSummary {
   status: 'draft' | 'published';
   item_count: number;
   warnings: string[];
+  /** uploaded */
   created_at: string;
+  extracted_at: string | null;
   published_at: string | null;
+  uploaded_by: string | null;
   /** YYYY-MM-DD -> number of items */
   dates: Record<string, number>;
 }

@@ -32,7 +32,8 @@ class CurrentAffairUpload(SQLModel, table=True):
     item_count: int = Field(default=0)
     warnings: List[str] = Field(default_factory=list, sa_column=Column(PortableJSON, nullable=False))
     uploaded_by_id: Optional[int] = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), sa_type=DateTimeTZ)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), sa_type=DateTimeTZ)  # uploaded
+    extracted_at: Optional[datetime] = Field(default=None, sa_type=DateTimeTZ)  # items read from the PDF
     published_at: Optional[datetime] = Field(default=None, sa_type=DateTimeTZ)
 
 
@@ -61,6 +62,8 @@ class CurrentAffair(SQLModel, table=True):
     data: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(PortableJSON, nullable=True))
     upload_id: Optional[int] = Field(default=None, foreign_key="current_affair_uploads.id", ondelete="CASCADE", index=True)
     position: Optional[int] = Field(default=None)  # order within its PDF
+    # When students could first see it (set on publish, cleared on unpublish)
+    published_at: Optional[datetime] = Field(default=None, sa_type=DateTimeTZ)
 
     created_by_id: Optional[int] = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
 
