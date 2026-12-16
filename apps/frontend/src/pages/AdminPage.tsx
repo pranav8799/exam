@@ -3,7 +3,7 @@ import { AdminSidebar } from '../components/admin/AdminSidebar';
 import { AdminTopNav } from '../components/admin/AdminTopNav';
 import { fetchCurrentUser } from '../services/authService';
 import { useBreakpoint } from '../hooks/useBreakpoint';
-import { Spinner } from '../components/common/Spinner';
+import { PageLoader } from '../components/common/PageLoader';
 import { canAccessView, canOpenView } from '../constants/adminAccess';
 import { fetchReportedSummary } from '../services/questionReportService';
 import { fetchFeedbackSummary } from '../services/feedbackService';
@@ -48,12 +48,7 @@ function NoAccessView({ onHome }: { onHome: () => void }) {
 }
 
 function AdminViewSkeleton() {
-  return (
-    <div style={{ padding: '60px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '320px', gap: 12 }}>
-      <Spinner size={32} />
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 500 }}>Loading admin module...</div>
-    </div>
-  );
+  return <PageLoader variant="section" label="Loading admin module" />;
 }
 
 export function AdminPage() {

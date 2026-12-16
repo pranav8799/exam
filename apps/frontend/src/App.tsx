@@ -85,7 +85,7 @@ const PublicChallengePage = lazy(() =>
 );
 
 import { GlobalThemeToggle } from './components/common/GlobalThemeToggle';
-import { Spinner } from './components/common/Spinner';
+import { PageLoader } from './components/common/PageLoader';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { PersistentStudentLayout } from './components/student/PersistentStudentLayout';
 import { ClerkExchangeBridge } from './components/common/ClerkExchangeBridge';
@@ -93,19 +93,7 @@ import { MarketingRedirect } from './components/common/MarketingRedirect';
 
 
 function LoadingFallback() {
-  return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#F8FAFC',
-      }}
-    >
-      <Spinner size={40} />
-    </div>
-  );
+  return <PageLoader />;
 }
 
 import { useEffect } from 'react';

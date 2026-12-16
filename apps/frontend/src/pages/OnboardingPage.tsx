@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Target, Languages, Check, Lock, ArrowRight, ArrowLeft } from 'lucide-react';
 import { Logo } from '../components/common/Logo';
-import { Spinner } from '../components/common/Spinner';
+import { PageLoader } from '../components/common/PageLoader';
 import { completeOnboarding, fetchCurrentUser } from '../services/authService';
 import { fetchActiveExamTypes } from '../services/examTypeService';
 import { SUPPORTED_LANGUAGES } from '../constants/languages';
@@ -86,11 +86,7 @@ export function OnboardingPage() {
   const firstName = useMemo(() => (user?.full_name || '').split(' ')[0] || 'there', [user]);
 
   if (!checked) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spinner size={40} label="Loading…" />
-      </div>
-    );
+    return <PageLoader messages={['Loading your account', 'Setting things up']} />;
   }
   if (user?.role && user.role !== 'STUDENT') return <Navigate to="/" replace />;
   if (user?.onboarding_completed) return <Navigate to="/dashboard" replace />;

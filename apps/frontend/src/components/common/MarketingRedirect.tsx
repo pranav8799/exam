@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Spinner } from './Spinner';
+import { PageLoader } from './PageLoader';
 
 /**
  * The public marketing pages (/, /about, /pricing, /exams, /current-affairs, legal) are served by
@@ -20,9 +20,5 @@ export function MarketingRedirect({ to }: { to?: string }) {
     window.location.replace(target);
   }, [target]);
 
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <Spinner size={40} />
-    </div>
-  );
+  return <PageLoader />;
 }

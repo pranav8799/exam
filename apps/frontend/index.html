@@ -12,10 +12,43 @@
   <link
     href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,600&family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap"
     rel="stylesheet">
+  <style>
+    /* Boot screen shown until the app's JavaScript renders; mirrors src/components/common/PageLoader.css. */
+    #boot-loader{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;background:radial-gradient(60% 45% at 50% 32%,rgba(227,27,35,.07),transparent 70%),radial-gradient(50% 40% at 50% 100%,rgba(23,32,51,.06),transparent 70%),#f8fafc;font-family:'DM Sans','Plus Jakarta Sans',system-ui,sans-serif}
+    #boot-loader .pl-emblem{position:relative;width:88px;height:88px;display:grid;place-items:center;margin-bottom:6px}
+    #boot-loader .pl-halo{position:absolute;inset:-26px;border-radius:50%;background:radial-gradient(closest-side,rgba(227,27,35,.18),transparent);animation:bl-breathe 2.4s ease-in-out infinite}
+    #boot-loader .pl-orbit{position:absolute;border-radius:50%;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2.5px))}
+    #boot-loader .pl-orbit--outer{inset:-14px;background:conic-gradient(from 0deg,transparent 0deg,rgba(227,27,35,.15) 90deg,#e31b23 300deg,transparent 301deg);animation:bl-spin 1.2s linear infinite}
+    #boot-loader .pl-orbit--inner{inset:-6px;opacity:.55;background:conic-gradient(from 180deg,transparent 0deg,rgba(23,32,51,.1) 120deg,#172033 250deg,transparent 251deg);animation:bl-spin 1.8s linear infinite reverse}
+    #boot-loader .pl-tile{width:100%;height:100%;border-radius:50%;background:#fff;box-shadow:0 10px 30px rgba(23,32,51,.12),0 2px 6px rgba(23,32,51,.06);display:grid;place-items:center;animation:bl-float 2.4s ease-in-out infinite}
+    #boot-loader .pl-logo{width:64%;height:64%;object-fit:contain}
+    #boot-loader .pl-wordmark{font-family:'Outfit','Manrope',sans-serif;font-size:24px;font-weight:800;letter-spacing:-.02em;color:#111;line-height:1}
+    #boot-loader .pl-wordmark span{color:#e31b23}
+    #boot-loader .pl-message{font-size:14px;font-weight:500;color:#64748b;min-height:20px}
+    #boot-loader .pl-track{position:relative;width:168px;height:4px;border-radius:999px;overflow:hidden;background:rgba(227,27,35,.12)}
+    #boot-loader .pl-bar{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:inherit;background:linear-gradient(90deg,rgba(227,27,35,.2),#e31b23 60%,#f47b35);animation:bl-slide 1.4s cubic-bezier(.65,0,.35,1) infinite}
+    @keyframes bl-spin{to{transform:rotate(360deg)}}
+    @keyframes bl-breathe{0%,100%{transform:scale(.86);opacity:.55}50%{transform:scale(1.06);opacity:1}}
+    @keyframes bl-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+    @keyframes bl-slide{0%{transform:translateX(-105%)}100%{transform:translateX(245%)}}
+    @media (prefers-reduced-motion:reduce){#boot-loader .pl-halo,#boot-loader .pl-tile{animation:none}}
+  </style>
 </head>
 
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <div id="boot-loader" role="status" aria-label="Loading ExamPlanner">
+      <div class="pl-emblem" aria-hidden="true">
+        <span class="pl-halo"></span>
+        <span class="pl-orbit pl-orbit--outer"></span>
+        <span class="pl-orbit pl-orbit--inner"></span>
+        <span class="pl-tile"><img class="pl-logo" src="/logo.jpeg" alt=""></span>
+      </div>
+      <div class="pl-wordmark" aria-hidden="true">Exam<span>Planner</span></div>
+      <div class="pl-message">Loading</div>
+      <div class="pl-track" aria-hidden="true"><span class="pl-bar"></span></div>
+    </div>
+  </div>
   <script>
     (function () {
       try {
