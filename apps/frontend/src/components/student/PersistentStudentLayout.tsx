@@ -4,7 +4,7 @@ import { StudentSidebar } from './StudentSidebar';
 import { StudentTopHeader } from './StudentTopHeader';
 import { fetchCurrentUser } from '../../services/authService';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
-import { Spinner } from '../common/Spinner';
+import { PageLoader } from '../common/PageLoader';
 
 export interface StudentLayoutContextValue {
   isPersistentShell: boolean;
@@ -20,24 +20,7 @@ export function useStudentLayout() {
 }
 
 function StudentContentFallback() {
-  return (
-    <div
-      style={{
-        width: '100%',
-        minHeight: 'calc(100vh - 120px)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 16,
-      }}
-    >
-      <Spinner size={36} />
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 500 }}>
-        Loading section...
-      </div>
-    </div>
-  );
+  return <PageLoader variant="section" messages={['Loading section', 'Almost there']} />;
 }
 
 // Renewal reminder: shown when a paid subscription has 7 days or fewer left (or has just lapsed).
@@ -167,11 +150,7 @@ export function PersistentStudentLayout() {
   if (user?.role === 'STUDENT') {
     if (user.onboarding_completed === false) return <Navigate to="/onboarding" replace />;
     if (user.onboarding_completed === undefined && !userChecked) {
-      return (
-        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Spinner size={40} label="Loading your account…" />
-        </div>
-      );
+      return <PageLoader messages={['Loading your account', 'Preparing your dashboard']} />;
     }
   }
 

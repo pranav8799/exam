@@ -1,0 +1,243 @@
+/* PageLoader — see PageLoader.tsx. index.html carries a static copy of this look (#boot-loader)
+   for the moment before the app's JavaScript runs; keep the two in step. */
+
+.pl-root {
+  --pl-red: var(--primary-red, #e31b23);
+  --pl-red-rgb: var(--primary-red-rgb, 227, 27, 35);
+  --pl-navy: var(--deep-navy, #172033);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+  animation: pl-fade-in 0.35s ease 0.12s both;
+}
+
+.pl-root--screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 24px;
+  background:
+    radial-gradient(60% 45% at 50% 32%, rgba(var(--pl-red-rgb), 0.07), transparent 70%),
+    radial-gradient(50% 40% at 50% 100%, rgba(23, 32, 51, 0.06), transparent 70%),
+    var(--background, #f8fafc);
+}
+
+.pl-root--section {
+  width: 100%;
+  min-height: calc(100vh - 160px);
+  padding: 40px 16px;
+  gap: 14px;
+}
+
+/* A loader taking over from another one already on screen: no fade, so the hand-off is seamless. */
+.pl-root.pl-instant {
+  animation: none;
+}
+
+/* ── Emblem: logo tile with two orbiting arcs and a breathing halo ── */
+.pl-emblem {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+}
+
+.pl-root--section .pl-emblem {
+  width: 64px;
+  height: 64px;
+}
+
+.pl-halo {
+  position: absolute;
+  inset: -26px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--pl-red-rgb), 0.18), transparent);
+  animation: pl-breathe 2.4s ease-in-out infinite;
+}
+
+.pl-orbit {
+  position: absolute;
+  border-radius: 50%;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+
+.pl-orbit--outer {
+  inset: -14px;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(var(--pl-red-rgb), 0.15) 90deg, var(--pl-red) 300deg, transparent 301deg);
+  animation: pl-spin 1.2s linear infinite;
+  animation-delay: var(--pl-phase, 0ms);
+}
+
+.pl-orbit--inner {
+  inset: -6px;
+  opacity: 0.55;
+  background: conic-gradient(from 180deg, transparent 0deg, rgba(23, 32, 51, 0.1) 120deg, var(--pl-navy) 250deg, transparent 251deg);
+  animation: pl-spin 1.8s linear infinite reverse;
+  animation-delay: var(--pl-phase, 0ms);
+}
+
+.dark .pl-orbit--inner {
+  background: conic-gradient(from 180deg, transparent 0deg, rgba(248, 250, 252, 0.1) 120deg, #f8fafc 250deg, transparent 251deg);
+}
+
+.pl-tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--bg-card, #ffffff);
+  box-shadow:
+    0 10px 30px rgba(23, 32, 51, 0.12),
+    0 2px 6px rgba(23, 32, 51, 0.06),
+    inset 0 0 0 1px rgba(23, 32, 51, 0.04);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  animation: pl-float 2.4s ease-in-out infinite;
+}
+
+/* Light sweep across the tile */
+.pl-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.65) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: pl-sheen 2.4s ease-in-out infinite;
+}
+
+.pl-logo {
+  width: 64%;
+  height: 64%;
+  object-fit: contain;
+  user-select: none;
+}
+
+/* ── Text ── */
+.pl-wordmark {
+  font-family: var(--font-display, 'Outfit', sans-serif);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main, #111111);
+  line-height: 1;
+}
+
+.pl-wordmark-accent {
+  color: var(--pl-red);
+}
+
+.pl-message {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-body, 'DM Sans', sans-serif);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted, #64748b);
+  min-height: 20px;
+  animation: pl-message-in 0.4s ease both;
+}
+
+.pl-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 3px;
+}
+
+.pl-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pl-dot 1.2s ease-in-out infinite;
+}
+
+.pl-dots i:nth-child(2) { animation-delay: 0.15s; }
+.pl-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+/* ── Indeterminate progress bar ── */
+.pl-track {
+  position: relative;
+  width: 168px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(var(--pl-red-rgb), 0.12);
+}
+
+.pl-root--section .pl-track {
+  width: 132px;
+}
+
+.pl-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(var(--pl-red-rgb), 0.2), var(--pl-red) 60%, var(--orange, #f47b35));
+  animation: pl-slide 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+/* ── Keyframes ── */
+@keyframes pl-fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pl-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pl-breathe {
+  0%, 100% { transform: scale(0.86); opacity: 0.55; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes pl-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes pl-sheen {
+  0%, 55% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+
+@keyframes pl-message-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pl-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+
+@keyframes pl-slide {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(245%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-root,
+  .pl-halo,
+  .pl-tile,
+  .pl-tile::after,
+  .pl-dots i,
+  .pl-message {
+    animation: none;
+  }
+  .pl-orbit--outer,
+  .pl-orbit--inner,
+  .pl-bar {
+    animation-duration: 3s;
+  }
+}

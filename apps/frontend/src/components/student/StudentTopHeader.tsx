@@ -20,7 +20,6 @@ import { UserAvatar } from '../common/UserAvatar';
 import { ReportProblemModal } from './ReportProblemModal';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { guardedFetch } from '../../utils/apiGuard';
-import { HeaderSearch } from './HeaderSearch';
 
 interface StudentTopHeaderProps {
   user: any;
@@ -127,7 +126,6 @@ export function StudentTopHeader({ user, pageTitle, onToggleSidebar }: StudentTo
       }
     }
 
-    // Search has its own ⌘K and Escape handling (HeaderSearch)
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowNotifications(false);
@@ -228,9 +226,6 @@ export function StudentTopHeader({ user, pageTitle, onToggleSidebar }: StudentTo
     }
   };
 
-  // Search bar inline on desktop/tablet landscape, an icon that opens a bar on phones
-  const showInlineSearch = !isMobile;
-
   return (
     <header
       ref={headerRef}
@@ -299,13 +294,8 @@ export function StudentTopHeader({ user, pageTitle, onToggleSidebar }: StudentTo
         )}
       </div>
 
-      {/* Center: search (questions, papers, topics) */}
-      {showInlineSearch && <HeaderSearch />}
-
-      {/* Right Controls: Search (phones), Streak, Notification Bell, User Avatar */}
+      {/* Right Controls: Streak, Notification Bell, User Avatar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16, position: 'relative', flexShrink: 0 }}>
-        {!showInlineSearch && <HeaderSearch compact />}
-
         {/* Current study streak */}
         {typeof currentUser?.current_streak === 'number' && (
           <div

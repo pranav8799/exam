@@ -14,6 +14,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { Spinner } from '../components/common/Spinner';
+import { PageLoader } from '../components/common/PageLoader';
 import {
   fetchPublishedNotifications,
   fetchNotificationDetail,
@@ -142,14 +143,7 @@ function NotificationDetail({ id, onBack }: { id: number; onBack: () => void }) 
   }, [id]);
 
   if (loading) {
-    return (
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        minHeight: '60vh',
-      }}>
-        <Spinner size={36} />
-      </div>
-    );
+    return <PageLoader variant="section" label="Loading announcement" />;
   }
 
   if (error || !notif) {

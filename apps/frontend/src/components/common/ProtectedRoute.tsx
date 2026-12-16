@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { User, UserRole } from '../../types/auth';
 import { useAuth } from '@clerk/clerk-react';
 import { refreshAccessToken } from '../../services/authService';
-import { Spinner } from './Spinner';
+import { PageLoader } from './PageLoader';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -84,7 +84,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
     };
   }, [awaitingExchange]);
 
-  if (!isLoaded || isCheckingRecovery) return null;
+  if (!isLoaded || isCheckingRecovery) return <PageLoader messages={['Checking your session', 'Loading your account']} />;
 
   // If no token or user in localStorage AND not signed in via Clerk, redirect to signin
   if (!isCustomAuth && !isClerkAuth) {
@@ -114,11 +114,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
         </div>
       );
     }
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner size={48} label="Loading account..." />
-      </div>
-    );
+    return <PageLoader messages={['Verifying your sign-in', 'Securing your session', 'Loading your dashboard']} />;
   }
 
   let userRole: UserRole | null = null;
