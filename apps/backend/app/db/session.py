@@ -287,13 +287,13 @@ async def async_init_db():
                 # Warning, not debug: without this table every "Save" on Current Affairs returns 500
                 logger.warning(f"Could not create current_affair_bookmarks (Save on Current Affairs will fail): {e}")
 
-            # Prelims Facts / Mains Analysis / One-liners PDF uploads; also migration 083
+            # Prelims Facts / Mains Analysis / One-liners PDF uploads; also migrations 083 and 084
             try:
                 if (await conn.execute(text("SELECT to_regclass('public.current_affairs');"))).scalar() is None:
                     raise RuntimeError("current_affairs table not created yet")
-                from app.db.current_affairs_schema import CURRENT_AFFAIRS_PDF_IMPORT_SQL
+                from app.db.current_affairs_schema import CURRENT_AFFAIRS_PDF_IMPORT_SQL, CURRENT_AFFAIRS_TIMESTAMPS_SQL
                 async with conn.begin_nested():
-                    for stmt in CURRENT_AFFAIRS_PDF_IMPORT_SQL:
+                    for stmt in CURRENT_AFFAIRS_PDF_IMPORT_SQL + CURRENT_AFFAIRS_TIMESTAMPS_SQL:
                         await conn.execute(text(stmt))
             except Exception as e:
                 # Warning: without these columns every current-affairs query fails

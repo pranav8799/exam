@@ -50,6 +50,9 @@ class UploadItem(BaseModel):
     is_published: bool
     content: str
     data: Optional[Dict[str, Any]]
+    created_at: datetime  # extracted from the PDF
+    updated_at: datetime  # last change (date moved, published, ...)
+    published_at: Optional[datetime]
 
 
 class UploadSummary(BaseModel):
@@ -62,8 +65,10 @@ class UploadSummary(BaseModel):
     status: str
     item_count: int
     warnings: List[str]
-    created_at: datetime
+    created_at: datetime  # uploaded
+    extracted_at: Optional[datetime]
     published_at: Optional[datetime]
+    uploaded_by: Optional[str] = None
     # date -> number of items on it, so the list shows how the upload is spread
     dates: Dict[str, int] = {}
 
@@ -82,19 +87,28 @@ class ItemsPatch(BaseModel):
     remove_ids: List[int] = []
 
 
-def _summary(up: CurrentAffairUpload, dates: Dict[str, int]) -> UploadSummary:
+def _summary(up: CurrentAffairUpload, dates: Dict[str, int], uploaded_by: Optional[str] = None) -> UploadSummary:
     return UploadSummary(
         id=up.id, kind=up.kind, kind_label=KIND_LABELS.get(up.kind, up.kind), filename=up.filename,
         default_date=up.default_date, pdf_month=up.pdf_month, status=up.status, item_count=up.item_count,
-        warnings=list(up.warnings or []), created_at=up.created_at, published_at=up.published_at, dates=dates,
+        warnings=list(up.warnings or []), created_at=up.created_at, extracted_at=up.extracted_at,
+        published_at=up.published_at, uploaded_by=uploaded_by, dates=dates,
     )
+
+
+async def _user_names(session: AsyncSession, ids: set) -> Dict[int, str]:
+    ids = {i for i in ids if i is not None}
+    if not ids:
+        return {}
+    rows = (await session.exec(select(User.id, User.full_name).where(col(User.id).in_(ids)))).all()
+    return {i: n for i, n in rows}
 
 
 def _item(a: CurrentAffair) -> UploadItem:
     return UploadItem(
         id=a.id, position=a.position, date=a.date, title=a.title, gs_paper=a.gs_paper, subject=a.topic,
         microtheme=a.subtopic, nano_theme=a.nano_theme, source=a.source, is_published=a.is_published,
-        content=a.content, data=a.data,
+        content=a.content, data=a.data, created_at=a.created_at, updated_at=a.updated_at, published_at=a.published_at,
     )
 
 
@@ -108,7 +122,8 @@ async def _detail(session: AsyncSession, up: CurrentAffairUpload) -> UploadDetai
     dates: Dict[str, int] = {}
     for a in items:
         dates[a.date.isoformat()] = dates.get(a.date.isoformat(), 0) + 1
-    return UploadDetail(**_summary(up, dates).model_dump(), items=[_item(a) for a in items])
+    names = await _user_names(session, {up.uploaded_by_id})
+    return UploadDetail(**_summary(up, dates, names.get(up.uploaded_by_id)).model_dump(), items=[_item(a) for a in items])
 
 
 async def _get_upload(session: AsyncSession, upload_id: int) -> CurrentAffairUpload:
@@ -129,6 +144,7 @@ async def upload_current_affairs_pdf(
 ):
     if kind not in PDF_KINDS:
         raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(PDF_KINDS)}")
+    received_at = datetime.now(timezone.utc)
     pdf_bytes = await file.read()
     if not pdf_bytes:
         raise HTTPException(status_code=400, detail="The file is empty.")
@@ -155,13 +171,13 @@ async def upload_current_affairs_pdf(
     up = CurrentAffairUpload(
         kind=kind, filename=(file.filename or "upload.pdf")[:255], file_sha256=sha, default_date=default_date,
         pdf_month=result.month, status="draft", item_count=len(result.items), warnings=list(result.warnings),
-        uploaded_by_id=current_user.id,
+        uploaded_by_id=current_user.id, created_at=received_at, extracted_at=datetime.now(timezone.utc),
     )
     if result.month and result.month != default_date.strftime("%Y-%m"):
         up.warnings = [f"The PDF is titled \"{result.doc_title}\" but the default date is {default_date:%d %b %Y}; check the dates before publishing."] + up.warnings
     session.add(up)
     await session.flush()
-    now = datetime.now(timezone.utc)
+    now = up.extracted_at
     for pos, it in enumerate(result.items, start=1):
         session.add(CurrentAffair(
             title=it["title"], content=it["content"], topic=it.get("subject"), subtopic=it.get("microtheme"),
@@ -193,7 +209,8 @@ async def list_current_affairs_uploads(
         )).all()
         for uid, d, n in rows:
             dates[uid][d.isoformat() if hasattr(d, "isoformat") else str(d)] = n
-    return [_summary(u, dict(sorted(dates[u.id].items()))) for u in uploads]
+    names = await _user_names(session, {u.uploaded_by_id for u in uploads})
+    return [_summary(u, dict(sorted(dates[u.id].items())), names.get(u.uploaded_by_id)) for u in uploads]
 
 
 @router.get("/{upload_id}", response_model=UploadDetail)
@@ -238,6 +255,7 @@ async def _set_published(session: AsyncSession, up: CurrentAffairUpload, publish
     now = datetime.now(timezone.utc)
     for a in await _items(session, up.id):
         a.is_published = published
+        a.published_at = now if published else None
         a.updated_at = now
         session.add(a)
     up.status = "published" if published else "draft"

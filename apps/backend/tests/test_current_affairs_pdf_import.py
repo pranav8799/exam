@@ -294,3 +294,41 @@ async def test_pyqs_fall_back_to_the_microtheme(client):
     assert body["match"] == "microtheme"
     assert sorted(int(q["question_id"]) for q in body["items"]) == sorted([_state["exact_q"], _state["fort_q"]])
     await client.delete(f"{UPLOADS}/{up['id']}", headers=_admin())
+
+
+@pytest.mark.anyio
+async def test_all_sections_feed_and_timestamps(client):
+    prelims = (await _upload(client, "prelims", PRELIMS, date="2026-10-02")).json()
+    one = (await _upload(client, "one_liner", ONE_LINERS, date="2026-10-02")).json()
+
+    # Uploaded, then extracted; not published yet
+    assert prelims["created_at"] <= prelims["extracted_at"] and prelims["published_at"] is None
+    assert prelims["uploaded_by"] == "A"
+    item = prelims["items"][0]
+    assert item["created_at"] and item["published_at"] is None
+
+    await client.post(f"{UPLOADS}/{prelims['id']}/publish", headers=_admin())
+    await client.post(f"{UPLOADS}/{one['id']}/publish", headers=_admin())
+    listed = {u["id"]: u for u in (await client.get(UPLOADS, headers=_admin())).json()}
+    assert listed[prelims["id"]]["published_at"] and listed[prelims["id"]]["uploaded_by"] == "A"
+
+    # The "Current Affairs" tab: every section of a day, news first, then prelims, then one-liners, each in PDF order
+    day = (await client.get(f"{API}/", params={"kind": "all", "date": "2026-10-02"}, headers=_student())).json()
+    kinds = [a["kind"] for a in day]
+    assert kinds == ["news"] + ["prelims"] * 37 + ["one_liner"] * 47  # the seeded news article is on 2 Oct too
+    assert day[1]["published_at"] and day[1]["upload_id"] == prelims["id"]
+    index = (await client.get(f"{API}/index", params={"kind": "all"}, headers=_student())).json()
+    assert {i["kind"] for i in index} == {"news", "prelims", "one_liner"}
+    assert (await client.get(f"{API}/", params={"kind": "everything"}, headers=_student())).status_code == 400
+
+    # Bookmarks say which section an item came from, and when it was published
+    await client.post(f"{API}/{day[-1]['id']}/bookmark", headers=_student())
+    saved = (await client.get(f"{API}/bookmarks", headers=_student())).json()
+    assert saved[0]["kind"] == "one_liner" and saved[0]["published_at"]
+
+    # Unpublishing clears the items' published time
+    res = (await client.post(f"{UPLOADS}/{one['id']}/unpublish", headers=_admin())).json()
+    assert res["published_at"] is None and all(i["published_at"] is None for i in res["items"])
+
+    for up in (prelims, one):
+        await client.delete(f"{UPLOADS}/{up['id']}", headers=_admin())

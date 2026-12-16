@@ -7,23 +7,27 @@ import { Spinner } from '../components/common/Spinner';
 import {
   CurrentAffairIndexItem,
   CurrentAffairItem,
+  CurrentAffairKind,
+  FeedKind,
   MainsData,
   OneLinerData,
   PrelimsData,
   articleSource,
   articleSummary,
   fetchCurrentAffairBookmarks,
-  fetchCurrentAffairs,
   fetchCurrentAffairsIndex,
   fetchCurrentAffairsOn,
   fetchTaggedPyqs,
   addCurrentAffairBookmark,
+  formatStamp,
   removeCurrentAffairBookmark,
+  sectionLabel,
 } from '../services/currentAffairsService';
 import './CurrentAffairsPage.css';
 
-/* Layout follows the "Current Affairs" design: a daily feed of important issues, Prelims Facts,
-   Mains Analysis and One-liners tabs, related PYQs under every article, and a month-wise archive. */
+/* Layout follows the "Current Affairs" design: a daily feed with everything published for a day
+   (news articles, Prelims Facts, Mains Analysis, One-liners), a tab per section, related PYQs under
+   every article, and a month-wise archive. */
 
 type Tab = 'news' | 'pf' | 'ma' | 'one';
 const TABS: [Tab, string][] = [
@@ -177,9 +181,31 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
   });
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, { picked: string; sol: MiniSolution | null }>>({});
+  // A day can hold ~90 cards: look PYQs up only when a card comes near the screen
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (near) return;
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
 
   useEffect(() => {
-    if (!topic) return;
+    if (!topic || !near) return;
     let live = true;
     if (tagged) {
       loadTaggedPyqs(article.id).then((r) => {
@@ -191,11 +217,17 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
     return () => {
       live = false;
     };
-  }, [topic, tagged, article.id]);
+  }, [topic, tagged, article.id, near]);
 
   const heading = !tagged ? 'PYQs on this topic' : match === 'microtheme' ? `PYQs on ${article.subtopic?.trim()}` : 'PYQs with the same tags';
   if (!topic) return null;
-  if (all === null) return <div className="ca-pyq"><div className="ca-none">{tagged ? 'PYQs with the same tags' : 'PYQs on this topic'} · loading…</div></div>;
+  if (all === null) {
+    return (
+      <div className="ca-pyq" ref={box}>
+        <div className="ca-none">{tagged ? 'PYQs with the same tags' : 'PYQs on this topic'} · loading…</div>
+      </div>
+    );
+  }
   if (!all.length) {
     return <div className="ca-pyq"><div className="ca-none">{heading} (0) · none in the question bank yet</div></div>;
   }
@@ -389,6 +421,7 @@ function ArticleCard({
       <div className="ca-meta">
         {a.topic && <span className="ca-tag">{a.topic.trim()}</span>}
         {a.subtopic && <span className="ca-tag">{a.subtopic.trim()}</span>}
+        <Published a={a} />
         <button type="button" className="ca-tg" aria-label="Copy as Telegram post" onClick={copyPost}>
           {copied ? 'Copied' : 'Copy post'}
         </button>
@@ -406,6 +439,12 @@ function ArticleCard({
       <TopicPyqs article={a} />
     </article>
   );
+}
+
+/** "Published 16 Dec 2026, 8:12 PM" (older items have only their creation time). */
+function Published({ a }: { a: CurrentAffairItem }) {
+  const when = formatStamp(a.published_at || a.created_at);
+  return when ? <span className="ca-when">Published {when}</span> : null;
 }
 
 /* ── Prelims Facts / Mains Analysis / One-liners (from the uploaded PDFs) ── */
@@ -448,7 +487,10 @@ function PdfCardFrame({
   const tags = tagPath(a);
   return (
     <article className="ca-art" id={`ca-art-${a.id}`}>
-      <div className="ca-agh">{[a.gs_paper, a.topic?.trim()].filter(Boolean).join(' · ') || 'Current Affairs'}</div>
+      <div className="ca-agh">
+        <span className={`ca-kind k-${a.kind}`}>{sectionLabel(a.kind)}</span>
+        {[a.gs_paper, a.topic?.trim()].filter(Boolean).join(' · ')}
+      </div>
       <h2 className="ca-at">{a.title}</h2>
       {a.source && (
         <div className="ca-kick">
@@ -464,6 +506,7 @@ function PdfCardFrame({
       <div className="ca-meta">
         {a.subtopic && <span className="ca-tag">{a.subtopic.trim()}</span>}
         {a.nano_theme && <span className="ca-tag">{a.nano_theme.trim()}</span>}
+        <Published a={a} />
         <button
           type="button"
           className="ca-star"
@@ -610,6 +653,10 @@ function OneLiners({
 }) {
   const [shown, setShown] = useState<Set<number>>(new Set());
   const [all, setAll] = useState(false);
+  const latest = useMemo(
+    () => items.map((a) => a.published_at || a.created_at).filter(Boolean).sort().pop() || null,
+    [items],
+  );
   const groups = useMemo(() => {
     const m = new Map<string, CurrentAffairItem[]>();
     items.forEach((a) => {
@@ -622,6 +669,7 @@ function OneLiners({
   return (
     <div className="ca-ol">
       <div className="ca-olbar">
+        {latest && <span className="ca-when">Published {formatStamp(latest)}</span>}
         <button
           type="button"
           className="ca-chip"
@@ -685,7 +733,9 @@ function OneLiners({
 }
 
 type PdfKind = 'prelims' | 'mains' | 'one_liner';
-const SECTION: Record<PdfKind, { label: string; unit: [string, string]; none: string; arch: string; hint?: string }> = {
+const SECTION: Record<FeedKind | 'news', { label: string; unit: [string, string]; none: string; arch: string; hint?: string }> = {
+  all: { label: 'Daily Current Affairs', unit: ['item', 'items'], none: 'Nothing has been published yet.', arch: 'Archives' },
+  news: { label: 'News Articles', unit: ['news article', 'news articles'], none: 'No news yet.', arch: 'Archives' },
   prelims: { label: 'Prelims Facts', unit: ['fact', 'facts'], none: 'No Prelims Facts published yet.', arch: 'Prelims Facts Archive' },
   mains: { label: 'Mains Analysis', unit: ['analysis', 'analyses'], none: 'No Mains Analysis published yet.', arch: 'Mains Analysis Archive' },
   one_liner: {
@@ -698,7 +748,7 @@ const SECTION: Record<PdfKind, { label: string; unit: [string, string]; none: st
 };
 
 // Loaded once per visit to the page; cleared when the page opens so new uploads show up.
-const indexCache = new Map<PdfKind, Promise<CurrentAffairIndexItem[]>>();
+const indexCache = new Map<FeedKind, Promise<CurrentAffairIndexItem[]>>();
 const dayCache = new Map<string, Promise<CurrentAffairItem[]>>();
 function cached<K, V>(m: Map<K, Promise<V>>, k: K, load: () => Promise<V>): Promise<V> {
   let p = m.get(k);
@@ -712,6 +762,33 @@ function cached<K, V>(m: Map<K, Promise<V>>, k: K, load: () => Promise<V>): Prom
   return p;
 }
 
+/** Order of the sections within a day of the "Current Affairs" tab */
+const FEED_ORDER: CurrentAffairKind[] = ['news', 'prelims', 'mains', 'one_liner'];
+
+function SectionItems({
+  kind,
+  rows,
+  savedIds,
+  busyId,
+  onToggleSave,
+}: {
+  kind: CurrentAffairKind;
+  rows: CurrentAffairItem[];
+  savedIds: number[];
+  busyId: number | null;
+  onToggleSave: (id: number) => void;
+}) {
+  if (kind === 'one_liner') return <OneLiners items={rows} savedIds={savedIds} busyId={busyId} onToggleSave={onToggleSave} />;
+  const Card = kind === 'news' ? ArticleCard : PdfItemCard;
+  return (
+    <>
+      {rows.map((a) => (
+        <Card key={a.id} a={a} saved={savedIds.includes(a.id)} busy={busyId === a.id} onToggleSave={() => onToggleSave(a.id)} />
+      ))}
+    </>
+  );
+}
+
 function SectionFeed({
   kind,
   picked,
@@ -720,7 +797,7 @@ function SectionFeed({
   busyId,
   onToggleSave,
 }: {
-  kind: PdfKind;
+  kind: FeedKind;
   picked: string | null;
   onPick: (d: string) => void;
   savedIds: number[];
@@ -780,9 +857,26 @@ function SectionFeed({
   }, [rows]);
 
   const archItems: ArchItem[] = useMemo(
-    () => (index || []).map((x) => ({ id: x.id, d: day(x.date), h: x.title, tp: x.topic?.trim() || 'Other' })),
-    [index],
+    () =>
+      (index || []).map((x) => ({
+        id: x.id,
+        d: day(x.date),
+        h: x.title,
+        // The all-sections archive groups by section; a section's archive by subject
+        tp: kind === 'all' ? sectionLabel(x.kind) : x.topic?.trim() || 'Other',
+      })),
+    [index, kind],
   );
+
+  /** The day's items by section, in feed order */
+  const groups = useMemo(() => {
+    const by = new Map<CurrentAffairKind, CurrentAffairItem[]>();
+    (rows || []).forEach((a) => {
+      const k = (a.kind || 'news') as CurrentAffairKind;
+      by.set(k, [...(by.get(k) || []), a]);
+    });
+    return FEED_ORDER.filter((k) => by.has(k)).map((k) => [k, by.get(k)!] as const);
+  }, [rows]);
 
   if (error && !index) return <div className="ca-empty">{error}</div>;
   if (!index) return <Spinner size={32} label={`Loading ${cfg.label}…`} />;
@@ -816,6 +910,10 @@ function SectionFeed({
     </div>
   );
   const n = rows?.length || 0;
+  const countText =
+    kind === 'all'
+      ? groups.map(([k, list]) => plural(list.length, SECTION[k].unit[0], SECTION[k].unit[1])).join(' · ')
+      : `${plural(n, cfg.unit[0], cfg.unit[1])}${n ? cfg.hint || '' : ''}`;
 
   return (
     <div className="ca-feed">
@@ -824,15 +922,29 @@ function SectionFeed({
           {cfg.label} · {+cur.slice(8, 10)} {FULL[+cur.slice(5, 7) - 1]} {cur.slice(0, 4)} <small>{weekday(cur)}</small>
         </h2>
         <div className="ca-cnt">
-          {rows === null ? 'Loading…' : `${plural(n, cfg.unit[0], cfg.unit[1])}${n ? cfg.hint || '' : ''}`}
+          {rows === null ? 'Loading…' : countText}
         </div>
         {nav}
+        {kind === 'all' && groups.length > 1 && (
+          <div className="ca-jump" aria-label="Jump to a section">
+            {groups.map(([k, list]) => (
+              <button
+                key={k}
+                type="button"
+                className="ca-chip"
+                onClick={() => document.getElementById(`ca-sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              >
+                {SECTION[k].label} · {list.length}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {rows === null ? (
         <Spinner size={32} label="Loading…" />
       ) : !rows.length ? (
         <div className="ca-empty">
-          {error || `No ${cfg.label} for this date.`}
+          {error || (kind === 'all' ? 'Nothing was published for this date.' : `No ${cfg.label} for this date.`)}
           {prev && (
             <>
               <br />
@@ -840,12 +952,17 @@ function SectionFeed({
             </>
           )}
         </div>
-      ) : kind === 'one_liner' ? (
-        <OneLiners items={rows} savedIds={savedIds} busyId={busyId} onToggleSave={onToggleSave} />
-      ) : (
-        rows.map((a) => (
-          <PdfItemCard key={a.id} a={a} saved={savedIds.includes(a.id)} busy={busyId === a.id} onToggleSave={() => onToggleSave(a.id)} />
+      ) : kind === 'all' ? (
+        groups.map(([k, list]) => (
+          <section key={k} className="ca-sec" id={`ca-sec-${k}`}>
+            <h3 className="ca-sech">
+              {SECTION[k].label} <span>{list.length}</span>
+            </h3>
+            <SectionItems kind={k} rows={list} savedIds={savedIds} busyId={busyId} onToggleSave={onToggleSave} />
+          </section>
         ))
+      ) : (
+        <SectionItems kind={kind} rows={rows} savedIds={savedIds} busyId={busyId} onToggleSave={onToggleSave} />
       )}
       {!!rows?.length && nav}
       <Archive
@@ -999,30 +1116,20 @@ type Toast = { text: string; tone: 'ok' | 'bad'; action?: boolean } | null;
 
 export function CurrentAffairsPage() {
   const navigate = useNavigate();
-  const [items, setItems] = useState<CurrentAffairItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [allIndex, setAllIndex] = useState<CurrentAffairIndexItem[]>([]);
   const [savedIds, setSavedIds] = useState<number[]>([]);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const toastTimer = useRef<number>();
   const [tab, setTab] = useState<Tab>('news');
-  const [feedDate, setFeedDate] = useState<string | null>(null);
-  const [sectionDay, setSectionDay] = useState<Partial<Record<PdfKind, string>>>({});
-  const scrollTo = useRef<number | null>(null);
+  const [sectionDay, setSectionDay] = useState<Partial<Record<FeedKind, string>>>({});
 
   useEffect(() => {
     indexCache.clear();
     dayCache.clear();
-    Promise.allSettled([fetchCurrentAffairs(), fetchCurrentAffairBookmarks()]).then(([list, saved]) => {
-      if (list.status === 'fulfilled') {
-        // One card per article, even if the API ever repeats a row
-        const seen = new Set<number>();
-        setItems(list.value.filter((a) => !seen.has(a.id) && !!seen.add(a.id)));
-      } else setError(list.reason?.message || 'Could not load current affairs');
-      if (saved.status === 'fulfilled') setSavedIds(saved.value.map((s) => s.id));
-      setLoading(false);
-    });
+    // Shared with the "Current Affairs" tab's feed through the cache
+    cached(indexCache, 'all' as FeedKind, () => fetchCurrentAffairsIndex('all')).then(setAllIndex, () => undefined);
+    fetchCurrentAffairBookmarks().then((saved) => setSavedIds(saved.map((s) => s.id)), () => undefined);
   }, []);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
@@ -1048,11 +1155,11 @@ export function CurrentAffairsPage() {
     }
   };
 
-  const dates = useMemo(() => [...new Set(items.map((a) => day(a.date)))].sort(), [items]);
-  const topics = useMemo(() => new Set(items.map((a) => a.topic?.trim()).filter(Boolean)).size, [items]);
+  const dates = useMemo(() => [...new Set(allIndex.map((a) => day(a.date)))].sort(), [allIndex]);
+  const topics = useMemo(() => new Set(allIndex.map((a) => a.topic?.trim()).filter(Boolean)).size, [allIndex]);
   const today = isoDay(new Date());
 
-  /** Last 12 months up to this month (or the newest article's month, if later). */
+  /** Last 12 months up to this month (or the newest item's month, if later). */
   const months = useMemo(() => {
     const last = [today.slice(0, 7), dates[dates.length - 1]?.slice(0, 7) || ''].sort().pop()!;
     const out: string[] = [];
@@ -1063,95 +1170,19 @@ export function CurrentAffairsPage() {
     return out;
   }, [dates, today]);
 
-  const feedDay = feedDate || dates.filter((x) => x <= today).pop() || dates[dates.length - 1] || null;
-
-  // After jumping to a day from the archive, bring that article into view
-  useEffect(() => {
-    if (scrollTo.current == null) return;
-    const el = document.getElementById(`ca-art-${scrollTo.current}`);
-    scrollTo.current = null;
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
-  const archItems: ArchItem[] = useMemo(
-    () => items.map((a) => ({ id: a.id, d: day(a.date), h: a.title, tp: topicPath(a) || 'Other' })),
-    [items],
+  // "Current Affairs" shows every section of a day; the other tabs one section each
+  const kind: FeedKind = ({ news: 'all', pf: 'prelims', ma: 'mains', one: 'one_liner' } as const)[tab];
+  const view = (
+    <SectionFeed
+      key={kind}
+      kind={kind}
+      picked={sectionDay[kind] || null}
+      onPick={(d) => setSectionDay((s) => ({ ...s, [kind]: d }))}
+      savedIds={savedIds}
+      busyId={busyId}
+      onToggleSave={toggleSave}
+    />
   );
-
-  const empty = (text: React.ReactNode) => <div className="ca-empty">{text}</div>;
-
-  let view: React.ReactNode = null;
-  if (tab !== 'news') {
-    const kind = ({ pf: 'prelims', ma: 'mains', one: 'one_liner' } as const)[tab];
-    view = (
-      <SectionFeed
-        key={kind}
-        kind={kind}
-        picked={sectionDay[kind] || null}
-        onPick={(d) => setSectionDay((s) => ({ ...s, [kind]: d }))}
-        savedIds={savedIds}
-        busyId={busyId}
-        onToggleSave={toggleSave}
-      />
-    );
-  } else if (!loading && !error) {
-    if (!feedDay) view = empty('No news added yet.');
-    else {
-      const list = items.filter((a) => day(a.date) === feedDay).sort((a, b) => b.id - a.id);
-      const prev = dates.filter((x) => x < feedDay).pop();
-      const next = dates.find((x) => x > feedDay);
-      const go = (x: string) => {
-        setFeedDate(x);
-        window.scrollTo(0, 0);
-      };
-      view = (
-        <div className="ca-feed">
-          <div className="ca-fhead">
-            <h2 className="ca-fh">
-              Daily Current Affairs · {+feedDay.slice(8, 10)} {FULL[+feedDay.slice(5, 7) - 1]} {feedDay.slice(0, 4)} <small>{weekday(feedDay)}</small>
-            </h2>
-            <div className="ca-cnt">{plural(list.length, 'important issue')}</div>
-          </div>
-          {list.length
-            ? list.map((a) => (
-                <ArticleCard key={a.id} a={a} saved={savedIds.includes(a.id)} busy={busyId === a.id} onToggleSave={() => toggleSave(a.id)} />
-              ))
-            : empty(
-                <>
-                  No news for this date.
-                  {prev && (
-                    <>
-                      <br />
-                      <button type="button" className="ca-chip" style={{ marginTop: 10 }} onClick={() => go(prev)}>Go to {short(prev)}</button>
-                    </>
-                  )}
-                </>,
-              )}
-          <div className="ca-fnav">
-            <button type="button" className="ca-chip" disabled={!prev} onClick={() => prev && go(prev)}>‹ Prev day</button>
-            <input
-              type="date"
-              aria-label="Pick a date"
-              value={feedDay}
-              min={dates[0]}
-              max={dates[dates.length - 1]}
-              onChange={(e) => e.target.value && go(e.target.value)}
-            />
-            <button type="button" className="ca-chip" disabled={!next} onClick={() => next && go(next)}>Next day ›</button>
-          </div>
-          <Archive
-            title="Archives"
-            unit="items"
-            items={archItems}
-            onPick={(x) => {
-              setFeedDate(x.d);
-              scrollTo.current = x.id;
-            }}
-          />
-        </div>
-      );
-    }
-  }
 
   return (
     <StudentLayout pageTitle="Current Affairs">
@@ -1159,7 +1190,7 @@ export function CurrentAffairsPage() {
         <header className="ca-hero">
           <div>
             <h1>Current Affairs for UPSC, UPPSC &amp; CAPF</h1>
-            <p>Important issues, daily Prelims facts and Mains analysis, with related PYQs for every topic. Read, practise and revise.</p>
+            <p>Important issues, daily Prelims facts, Mains analysis and one-liners, with related PYQs for every topic. Read, practise and revise.</p>
             <div className="ca-hs">
               <div><b>{months.length}</b><span>months of archive</span></div>
               <div><b>{topics}</b><span>{topics === 1 ? 'topic' : 'topics'}</span></div>
@@ -1177,17 +1208,14 @@ export function CurrentAffairsPage() {
                 role="tab"
                 aria-selected={tab === k}
                 className="ca-mode"
-                onClick={() => {
-                  setTab(k);
-                  if (k === 'news') setFeedDate(null);
-                }}
+                onClick={() => setTab(k)}
               >
                 {label}
               </button>
             ))}
           </div>
 
-          {tab !== 'news' ? view : loading ? <Spinner size={36} label="Loading current affairs…" /> : error ? empty(error) : view}
+          {view}
         </main>
 
         {toast && (
