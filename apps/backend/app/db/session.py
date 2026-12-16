@@ -287,6 +287,18 @@ async def async_init_db():
                 # Warning, not debug: without this table every "Save" on Current Affairs returns 500
                 logger.warning(f"Could not create current_affair_bookmarks (Save on Current Affairs will fail): {e}")
 
+            # Prelims Facts / Mains Analysis / One-liners PDF uploads; also migration 083
+            try:
+                if (await conn.execute(text("SELECT to_regclass('public.current_affairs');"))).scalar() is None:
+                    raise RuntimeError("current_affairs table not created yet")
+                from app.db.current_affairs_schema import CURRENT_AFFAIRS_PDF_IMPORT_SQL
+                async with conn.begin_nested():
+                    for stmt in CURRENT_AFFAIRS_PDF_IMPORT_SQL:
+                        await conn.execute(text(stmt))
+            except Exception as e:
+                # Warning: without these columns every current-affairs query fails
+                logger.warning(f"Could not add the current-affairs PDF import columns: {e}")
+
             # Ensure PostgreSQL ENUM types for challenges exist
             try:
                 await conn.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'difficultylevel') THEN CREATE TYPE difficultylevel AS ENUM ('EASY', 'MEDIUM', 'HARD'); END IF; END $$;"))

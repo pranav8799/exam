@@ -1,11 +1,12 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import select, desc, func
+from sqlmodel import select, desc, func, asc
 from app.db.session import AsyncSession, get_async_session
 from app.core.deps import get_current_user, require_roles, require_admin_section
 from app.db.models.enums import UserRole
 from app.db.models.user import User
-from app.db.models.current_affairs import CurrentAffair, CurrentAffairBookmark
+from app.db.models.current_affairs import ALL_KINDS, KIND_NEWS, CurrentAffair, CurrentAffairBookmark
+from app.services.current_affairs_pyq_service import find_tagged_pyqs
 from pydantic import BaseModel, ConfigDict
 import datetime as dt
 from datetime import datetime, timezone
@@ -31,6 +32,38 @@ class CurrentAffairRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     is_published: bool
+    # news | prelims | mains | one_liner. PDF items: topic = Subject, subtopic = Microtheme.
+    kind: str = KIND_NEWS
+    gs_paper: Optional[str] = None
+    nano_theme: Optional[str] = None
+    source: Optional[str] = None
+    data: Optional[Dict[str, Any]] = None
+    position: Optional[int] = None
+
+
+class CurrentAffairIndexItem(BaseModel):
+    """Light entry for the date picker and archive: no article text."""
+    id: int
+    date: dt.date
+    title: str
+    topic: Optional[str]
+    subtopic: Optional[str]
+    nano_theme: Optional[str] = None
+
+
+def _check_kind(kind: str) -> str:
+    if kind not in ALL_KINDS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of: {', '.join(ALL_KINDS)}")
+    return kind
+
+
+def _month_range(month: str) -> tuple[dt.date, dt.date]:
+    try:
+        start = dt.datetime.strptime(month, "%Y-%m").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="month must look like 2026-10")
+    end = (start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return start, end
 
 @router.post("/", response_model=CurrentAffairRead)
 async def create_current_affair(
@@ -53,12 +86,43 @@ async def create_current_affair(
 
 @router.get("/", response_model=List[CurrentAffairRead])
 async def list_current_affairs(
+    kind: str = Query(KIND_NEWS, description="news (default), prelims, mains or one_liner"),
+    date: Optional[dt.date] = Query(None, description="Only this day (YYYY-MM-DD)"),
+    month: Optional[str] = Query(None, description="Only this month (YYYY-MM)"),
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(get_current_user)
 ):
-    stmt = select(CurrentAffair).where(CurrentAffair.is_published == True).order_by(desc(CurrentAffair.date))
+    """Published items of one kind, newest day first; within a day in the order of their PDF."""
+    filters = [CurrentAffair.is_published == True, CurrentAffair.kind == _check_kind(kind)]
+    if date:
+        filters.append(CurrentAffair.date == date)
+    if month:
+        start, end = _month_range(month)
+        filters += [CurrentAffair.date >= start, CurrentAffair.date < end]
+    stmt = (
+        select(CurrentAffair)
+        .where(*filters)
+        .order_by(desc(CurrentAffair.date), asc(func.coalesce(CurrentAffair.position, 0)), desc(CurrentAffair.id))
+    )
     result = await session.exec(stmt)
     return result.all()
+
+
+@router.get("/index", response_model=List[CurrentAffairIndexItem])
+async def current_affairs_index(
+    kind: str = Query(..., description="news, prelims, mains or one_liner"),
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Every published item of one kind without its text: which days have items (date picker,
+    previous/next day) and the month-wise archive."""
+    stmt = (
+        select(CurrentAffair.id, CurrentAffair.date, CurrentAffair.title, CurrentAffair.topic, CurrentAffair.subtopic, CurrentAffair.nano_theme)
+        .where(CurrentAffair.is_published == True, CurrentAffair.kind == _check_kind(kind))
+        .order_by(desc(CurrentAffair.date), asc(func.coalesce(CurrentAffair.position, 0)), desc(CurrentAffair.id))
+    )
+    rows = (await session.exec(stmt)).all()
+    return [CurrentAffairIndexItem(id=i, date=d, title=t, topic=tp, subtopic=st, nano_theme=n) for i, d, t, tp, st, n in rows]
 
 class CurrentAffairBookmarkRead(CurrentAffairRead):
     bookmarked_at: datetime
@@ -120,6 +184,37 @@ async def remove_current_affair_bookmark(
         await session.delete(existing)
         await session.commit()
     return {"bookmarked": False}
+
+
+@router.get("/{id}/pyqs", response_model=dict)
+async def current_affair_pyqs(
+    id: int,
+    language: str = Query("en"),
+    limit: int = Query(50, ge=1, le=50),
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    """PYQs with the same Subject › Microtheme › Nano-Theme as this item (match = "exact"); if there
+    are none, those of the same Subject › Microtheme (match = "microtheme"); else none."""
+    affair = await session.get(CurrentAffair, id)
+    is_staff = current_user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if not affair or (not affair.is_published and not is_staff):
+        raise HTTPException(status_code=404, detail="Current affair not found")
+    match, questions = await find_tagged_pyqs(session, affair.topic, affair.subtopic, affair.nano_theme, limit=limit)
+    items: list = []
+    if questions:
+        from app.core.languages import parse_language
+        from app.services.question_service import QuestionService
+
+        items = await QuestionService(session)._build_light_recommendation_cards(questions, target_lang=parse_language(language))
+    return {
+        "match": match,
+        "subject": affair.topic,
+        "microtheme": affair.subtopic,
+        "nano_theme": affair.nano_theme,
+        "items": items,
+        "total": len(items),
+    }
 
 
 @router.get("/{id}", response_model=CurrentAffairRead)
@@ -200,7 +295,7 @@ async def list_public_current_affairs(
     topic: Optional[str] = None,
     session: AsyncSession = Depends(get_async_session),
 ):
-    filters = [CurrentAffair.is_published == True]
+    filters = [CurrentAffair.is_published == True, CurrentAffair.kind == KIND_NEWS]
     if topic:
         filters.append(CurrentAffair.topic == topic)
     total = (await session.exec(select(func.count()).select_from(CurrentAffair).where(*filters))).one()
@@ -221,6 +316,6 @@ async def get_public_current_affair(
     session: AsyncSession = Depends(get_async_session),
 ):
     affair = await session.get(CurrentAffair, id)
-    if not affair or not affair.is_published:
+    if not affair or not affair.is_published or affair.kind != KIND_NEWS:
         raise HTTPException(status_code=404, detail="Current affair not found")
     return affair
