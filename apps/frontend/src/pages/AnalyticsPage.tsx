@@ -937,7 +937,7 @@ export function AnalyticsPage() {
                       gap: 8,
                     }}
                   >
-                    <BarChart3 size={18} color="var(--primary-red)" /> Completed Exam Papers ({attemptsHistory.length} Total Attempts)
+                    <BarChart3 size={18} color="var(--primary-red)" /> Your completed tests ({attemptsHistory.length})
                   </h3>
                   <p
                     style={{
@@ -946,7 +946,7 @@ export function AnalyticsPage() {
                       margin: 0,
                     }}
                   >
-                    Click "View Exam Report" on any exam below to inspect its individual question solutions, cognitive breakdown, and metrics.
+                    Open any test to see the right answers, explanations and where you lost marks.
                   </p>
                 </div>
               </div>
@@ -1058,10 +1058,10 @@ export function AnalyticsPage() {
                     <thead>
                       <tr style={theadRowStyle}>
                         <th style={thStyle}>#</th>
-                        <th style={thStyle}>Exam Paper & Attempt</th>
+                        <th style={thStyle}>Test</th>
                         <th style={thStyle}>Mode</th>
                         <th style={thStyle}>Date</th>
-                        <th style={thStyle}>Marks Scored / Max Marks</th>
+                        <th style={thStyle}>Marks you got / Total marks</th>
                         <th style={thStyle}>Questions</th>
                         <th style={thRightStyle}>Action</th>
                       </tr>
