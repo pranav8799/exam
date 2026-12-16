@@ -68,6 +68,40 @@ import { PaperAnalysisSection } from './PaperAnalysisSection';
 import { MistakeNotebook } from './MistakeNotebook';
 import { FilterMultiSelect } from '../common/FilterMultiSelect';
 
+/* ── Plain-language helpers for the "all tests" progress view ──
+   Students should never have to decode ICRS / IRT θ / GTI / OEEI / SATOI. */
+
+/** The ability estimate runs from about -3 to +3; show it as a 0–100 score instead. */
+const thetaToScore = (theta: number): number =>
+  Math.round(Math.min(100, Math.max(0, ((Number(theta) + 3) / 6) * 100)));
+
+/** Same scale as thetaToScore, for a change in ability. */
+const thetaDeltaToScore = (delta: number): number => Math.round((Number(delta) * 100) / 6);
+
+const PACING_LABELS: Record<string, string> = {
+  OPTIMAL_SUSTAINED_PACING: 'Good, steady pace',
+  BALANCED_PACING: 'Good, steady pace',
+  TIME_EXHAUSTION_OVERTHOUGHT: 'Ran out of time',
+  EXCESS_UNUSED_TIME_RUSHED: 'Rushed, time left over',
+  EARLY_BOTTLENECK_OVERTHINK: 'Too slow at the start',
+  MILD_EARLY_DELIBERATION: 'A little slow at the start',
+  LATE_EXAM_PANIC_RUSH: 'Rushed at the end',
+  MILD_END_ACCELERATION: 'A little rushed at the end',
+};
+const pacingLabel = (status?: string): string =>
+  (status && PACING_LABELS[status]) || (status ? formatEnum(status) : '—');
+
+/** "▲ 3 since last test" / "No change". lowerIsBetter flips the colour, not the arrow. */
+function changeBadge(delta: number, suffix = '', lowerIsBetter = false): { text: string; good: boolean } {
+  const d = Number(delta) || 0;
+  if (Math.abs(d) < 0.05) return { text: 'No change since last test', good: true };
+  const shown = Number.isInteger(d) ? Math.abs(d) : Math.abs(d).toFixed(1);
+  return {
+    text: `${d > 0 ? '▲' : '▼'} ${shown}${suffix} since last test`,
+    good: lowerIsBetter ? d < 0 : d > 0,
+  };
+}
+
 interface PsychometricReportViewProps {
   report: PsychometricReport;
   questionReportData?: QuestionReportItem[];
@@ -257,6 +291,8 @@ export function PsychometricReportView({
         gti_pct: Math.round((gtiVal <= 1.0 ? gtiVal * 100 : gtiVal) * 10) / 10,
         oeei_pct: Math.round((oeeiVal <= 1.0 ? oeeiVal * 100 : oeeiVal) * 10) / 10,
         irt_theta: Math.round(irtVal * 100) / 100,
+        understanding_score: thetaToScore(irtVal),
+        pacing_label: pacingLabel(item.pacing_status),
       };
     });
   }, [rawTimelineData]);
@@ -1767,7 +1803,7 @@ export function PsychometricReportView({
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <TrendingUp size={22} color="#3A8B53" />
               <div style={{ fontSize: 13.5, color: isDark ? '#6ee7b7' : '#065f46' }}>
-                <strong>Cumulative Longitudinal Skill Baseline:</strong> Tracks multi-test evolution across all 12 matrices with mode-weighted calibration across Full Mocks, Practice Tests, and Guest Trials.
+                <strong>Your progress across all tests.</strong> Every test you have taken is combined here so you can see if you are improving. Full mock tests count the most.
               </div>
             </div>
           </div>
@@ -1786,14 +1822,14 @@ export function PsychometricReportView({
             }}
           >
             <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Filter size={14} /> Filter Aggregates by Exam Modality:
+              <Filter size={14} /> Show results from:
             </span>
 
             {[
-              { key: 'all_exams', label: 'All Exams (Weighted Global)', weight: '100%', count: (report as any)?.segregated_aggregates?.all_exams?.count ?? timelineData.length },
-              { key: 'full_mock_exams', label: 'Full Mock Exams', weight: 'W: 1.00', count: (report as any)?.segregated_aggregates?.full_mock_exams?.count ?? timelineData.filter((i: any) => i.mode === 'EXAM' || i.exam_type_label === 'FULL_MOCK').length },
-              { key: 'practice_tests', label: 'Practice Tests', weight: 'W: 0.65', count: (report as any)?.segregated_aggregates?.practice_tests?.count ?? timelineData.filter((i: any) => i.mode === 'PRACTICE' || i.exam_type_label === 'PRACTICE_TEST').length },
-              { key: 'guest_trials', label: 'Guest Trials', weight: 'W: 0.25', count: (report as any)?.segregated_aggregates?.guest_trials?.count ?? timelineData.filter((i: any) => i.exam_type_label === 'GUEST_PRACTICE').length },
+              { key: 'all_exams', label: 'All tests', count: (report as any)?.segregated_aggregates?.all_exams?.count ?? timelineData.length },
+              { key: 'full_mock_exams', label: 'Full mock tests', count: (report as any)?.segregated_aggregates?.full_mock_exams?.count ?? timelineData.filter((i: any) => i.mode === 'EXAM' || i.exam_type_label === 'FULL_MOCK').length },
+              { key: 'practice_tests', label: 'Practice tests', count: (report as any)?.segregated_aggregates?.practice_tests?.count ?? timelineData.filter((i: any) => i.mode === 'PRACTICE' || i.exam_type_label === 'PRACTICE_TEST').length },
+              { key: 'guest_trials', label: 'Guest trials', count: (report as any)?.segregated_aggregates?.guest_trials?.count ?? timelineData.filter((i: any) => i.exam_type_label === 'GUEST_PRACTICE').length },
             ].map((mod) => {
               const isSelected = selectedModality === mod.key;
               return (
@@ -1828,14 +1864,14 @@ export function PsychometricReportView({
                       backgroundColor: isSelected ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.08)',
                     }}
                   >
-                    {mod.count} tests ({mod.weight})
+                    {mod.count} {mod.count === 1 ? 'test' : 'tests'}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          {/* 5 Core Competency Progress Visualizers (Dynamic to Selected Modality) */}
+          {/* 5 headline numbers, in plain words (follow the selected test type) */}
           {(() => {
             const segAggs = (report as any)?.segregated_aggregates || {};
             const activeSeg = segAggs[selectedModality] || segAggs['all_exams'] || {};
@@ -1846,102 +1882,79 @@ export function PsychometricReportView({
             const dispOeei = activeSeg.oeei_score ?? userProfile.cumulative_oeei ?? 0.75;
             const dispSatoi = activeSeg.satoi_score ?? userProfile.cumulative_satoi ?? 83.0;
 
+            const readiness = Math.round(Number(dispIcrs));
+            const understanding = thetaToScore(dispIrt);
+            const guessingPct = Math.round(Number(dispGti) * 1000) / 10;
+            const eliminationPct = Math.round(Number(dispOeei) * 1000) / 10;
+            const focus = Math.round(Number(dispSatoi));
+
+            const metricCards = [
+              {
+                title: 'Exam Readiness',
+                color: 'var(--primary-red)',
+                meaning: 'How ready you are for the real exam. Higher is better.',
+                value: `${readiness} / 100`,
+                bar: readiness,
+                verdict: readiness >= 75 ? 'Ready for the exam' : readiness >= 55 ? 'Getting there' : 'Strengthen your basics first',
+                change: changeBadge(deltas.icrs_delta),
+              },
+              {
+                title: 'Subject Understanding',
+                color: '#3A8B53',
+                meaning: 'How well you know the subject. Hard questions you get right count more.',
+                value: `${understanding} / 100`,
+                bar: understanding,
+                verdict: understanding >= 65 ? 'Strong' : understanding >= 45 ? 'Average' : 'Needs more study',
+                change: changeBadge(thetaDeltaToScore(deltas.irt_theta_delta)),
+              },
+              {
+                title: 'Blind Guessing',
+                color: '#F2B623',
+                meaning: 'Answers that looked like guesses. Lower is better: guesses cost negative marks.',
+                value: `${guessingPct}%`,
+                bar: guessingPct,
+                verdict: Number(dispGti) <= 0.22 ? 'Under control' : 'Too much guessing',
+                change: changeBadge(Number(deltas.gti_delta) * 100, '%', true),
+              },
+              {
+                title: 'Smart Elimination',
+                color: '#8b5cf6',
+                meaning: 'After ruling out wrong options, how often you picked the right one. Higher is better.',
+                value: `${eliminationPct}%`,
+                bar: eliminationPct,
+                verdict: Number(dispOeei) >= 0.7 ? 'Good' : Number(dispOeei) >= 0.4 ? 'Okay' : 'Needs practice',
+                change: changeBadge(Number(deltas.oeei_delta) * 100, '%'),
+              },
+              {
+                title: 'Time & Focus',
+                color: '#06b6d4',
+                meaning: 'How well you keep your speed and accuracy until the last question. Higher is better.',
+                value: `${focus} / 100`,
+                bar: focus,
+                verdict: focus >= 80 ? 'Strong till the end' : focus >= 50 ? 'Slows down later in the paper' : 'Tires out in the second half',
+                change: changeBadge(deltas.satoi_delta),
+              },
+            ];
+
             return (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-                {/* Competency 1: Overall Preparedness */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--primary-red)' }}>Exam Preparedness (ICRS)</span>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: deltas.icrs_delta >= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                      {deltas.icrs_delta >= 0 ? `+${deltas.icrs_delta}` : `${deltas.icrs_delta}`} Δ
-                    </span>
+              /* All five in one row on a laptop/desktop; they wrap only when the screen is too narrow */
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12 }}>
+                {metricCards.map((m) => (
+                  <div key={m.title} style={{ ...cardStyle, padding: 16, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: m.color }}>{m.title}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '4px 0 10px', lineHeight: 1.4 }}>{m.meaning}</div>
+                    <div style={{ marginTop: 'auto' }}>
+                      <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.2 }}>{m.value}</div>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>{m.verdict}</div>
+                      <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden', margin: '8px 0' }}>
+                        <div style={{ width: `${Math.min(100, Math.max(0, m.bar))}%`, height: '100%', backgroundColor: m.color, borderRadius: 'var(--radius)' }} />
+                      </div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: m.change.text.startsWith('No change') ? 'var(--text-muted)' : m.change.good ? '#3A8B53' : 'var(--primary-red)' }}>
+                        {m.change.text}
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: 24, fontWeight: 900, margin: '4px 0' }}>
-                    {dispIcrs} / 100
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    Status: <strong>{dispIcrs >= 75 ? 'Qualifying Ready' : dispIcrs >= 55 ? 'Developing Competence' : 'Foundational Revision'}</strong>
-                  </div>
-                  <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.min(100, dispIcrs)}%`, height: '100%', backgroundColor: 'var(--primary-red)', borderRadius: 'var(--radius)' }} />
-                  </div>
-                </div>
-
-                {/* Competency 2: Conceptual Mastery */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: '#3A8B53' }}>Concept Mastery (IRT Ability)</span>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: deltas.irt_theta_delta >= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                      {deltas.irt_theta_delta >= 0 ? `+${deltas.irt_theta_delta}` : `${deltas.irt_theta_delta}`} Δ
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 24, fontWeight: 900, margin: '4px 0' }}>
-                    {dispIrt >= 0 ? `+${Number(dispIrt).toFixed(2)} θ` : `${Number(dispIrt).toFixed(2)} θ`}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    Percentile: <strong>Top {Math.max(1, Math.round(100 - (50 + dispIrt * 22)))}% Competency</strong>
-                  </div>
-                  <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.min(100, Math.max(10, 50 + dispIrt * 22))}%`, height: '100%', backgroundColor: '#3A8B53', borderRadius: 'var(--radius)' }} />
-                  </div>
-                </div>
-
-                {/* Competency 3: Guessing Discipline */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: '#F2B623' }}>Guessing Control (GTI)</span>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: deltas.gti_delta <= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                      {deltas.gti_delta <= 0 ? `${(deltas.gti_delta * 100).toFixed(1)}% (Safer)` : `+${(deltas.gti_delta * 100).toFixed(1)}%`}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 24, fontWeight: 900, margin: '4px 0' }}>
-                    {(Number(dispGti) * 100).toFixed(1)}% Impulse Rate
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    Classification: <strong>{dispGti <= 0.22 ? 'Controlled Calculated Risk' : 'Impulsive Guesswork'}</strong>
-                  </div>
-                  <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.min(100, Number(dispGti) * 100)}%`, height: '100%', backgroundColor: '#F2B623', borderRadius: 'var(--radius)' }} />
-                  </div>
-                </div>
-
-                {/* Competency 4: Elimination Precision */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: '#8b5cf6' }}>Elimination Precision (OEEI)</span>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: deltas.oeei_delta >= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                      {deltas.oeei_delta >= 0 ? `+${(deltas.oeei_delta * 100).toFixed(1)}%` : `${(deltas.oeei_delta * 100).toFixed(1)}%`}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 24, fontWeight: 900, margin: '4px 0' }}>
-                    {(Number(dispOeei) * 100).toFixed(1)}% Conversion
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    Efficiency: <strong>{dispOeei >= 0.70 ? 'High Analytical Conversion' : 'Moderate Pruning'}</strong>
-                  </div>
-                  <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.min(100, Number(dispOeei) * 100)}%`, height: '100%', backgroundColor: '#8b5cf6', borderRadius: 'var(--radius)' }} />
-                  </div>
-                </div>
-
-                {/* Competency 5: Stamina & Velocity */}
-                <div style={cardStyle}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: '#06b6d4' }}>Exam Stamina (SATOI)</span>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: deltas.satoi_delta >= 0 ? '#3A8B53' : 'var(--primary-red)' }}>
-                      {deltas.satoi_delta >= 0 ? `+${deltas.satoi_delta}` : `${deltas.satoi_delta}`} Δ
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 24, fontWeight: 900, margin: '4px 0' }}>
-                    {dispSatoi} / 100 Balance
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    Fatigue Risk: <strong>{dispSatoi >= 80 ? 'Optimal Cognitive Stamina' : 'Moderate Fatigue Dropoff'}</strong>
-                  </div>
-                  <div style={{ width: '100%', height: 6, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
-                    <div style={{ width: `${Math.min(100, dispSatoi)}%`, height: '100%', backgroundColor: '#06b6d4', borderRadius: 'var(--radius)' }} />
-                  </div>
-                </div>
+                ))}
               </div>
             );
           })()}
@@ -1949,32 +1962,29 @@ export function PsychometricReportView({
           {/* Test History Overview */}
           <div style={cardStyle}>
             <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 16px 0' }}>
-              Cumulative Examination History
+              Your test history
             </h3>
             <div style={{ display: 'flex', gap: 30, flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Full-Length Mock Tests Completed</div>
-                <div style={{ fontSize: 24, fontWeight: 800 }}>{timelineData.length || userProfile.total_tests_given || 1} Tests</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Tests taken</div>
+                <div style={{ fontSize: 24, fontWeight: 800 }}>{timelineData.length || userProfile.total_tests_given || 1}</div>
               </div>
               <div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Total Item Responses Analyzed</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Questions answered</div>
                 <div style={{ fontSize: 24, fontWeight: 800 }}>
                   {userProfile.total_questions_answered ||
                     questionsList.filter((q) => getQuestionState(q).isAtt).length ||
-                    14}{' '}
-                  <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-muted)' }}>
-                    Attempted / {questionsList.length || 100} Total
-                  </span>
+                    0}
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Longitudinal Competency Band</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Your level right now</div>
                 <div style={{ fontSize: 22, fontWeight: 800, color: '#3A8B53' }}>
                   {(userProfile.cumulative_icrs_score ?? (userProfile as any).cumulative_icrs ?? 0) >= 70
-                    ? 'Prelims Ready Benchmark'
+                    ? 'Ready for Prelims'
                     : (userProfile.cumulative_icrs_score ?? (userProfile as any).cumulative_icrs ?? 0) >= 50
-                      ? 'Competitive Contender'
-                      : 'Developing Foundation'}
+                      ? 'In the race'
+                      : 'Building the basics'}
                 </div>
               </div>
             </div>
@@ -1983,15 +1993,15 @@ export function PsychometricReportView({
           {/* Multi-Exam Evolution & Progression Visualizers (Cross-Exam Comparison) */}
           {timelineData && timelineData.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 20 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20 }}>
                 {/* Chart 1: Exam Score & Accuracy Evolution */}
                 <div style={cardStyle}>
                   <div style={{ marginBottom: 14 }}>
                     <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      📈 Score & Accuracy Progression Across Exams
+                      📈 Marks and correct answers in each test
                     </h3>
                     <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                      Tracks your net score and precision percentage across each evaluated exam session.
+                      Red bars: marks you scored (left side). Green line: % of your answers that were correct (right side).
                     </p>
                   </div>
                   <div style={{ height: 260, width: '100%' }}>
@@ -1999,7 +2009,7 @@ export function PsychometricReportView({
                       <ComposedChart data={timelineData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'} />
                         <XAxis dataKey="display_label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                        <YAxis yAxisId="left" domain={[0, 'auto']} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} unit="m" />
+                        <YAxis yAxisId="left" domain={['auto', 'auto']} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
                         <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} unit="%" />
                         <Tooltip
                           contentStyle={{
@@ -2008,53 +2018,16 @@ export function PsychometricReportView({
                             borderRadius: 'var(--radius)',
                             fontSize: 12,
                           }}
-                          formatter={(value: any, name: any) => [name === 'Total Score' ? `${value} Marks` : `${value}%`, name]}
+                          formatter={(value: any, name: any) => [name === 'Marks scored' ? `${value} marks` : `${value}%`, name]}
                           labelFormatter={(_: any, items: any) => {
                             const item = items?.[0]?.payload;
                             return item ? `${item.display_label}: ${item.exam_name}` : '';
                           }}
                         />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar yAxisId="left" dataKey="total_score" name="Total Score" fill="var(--primary-red)" radius={[6, 6, 0, 0]} />
-                        <Line yAxisId="right" type="monotone" dataKey="accuracy_percentage" name="Accuracy %" stroke="#3A8B53" strokeWidth={3} dot={{ r: 4 }} />
+                        <Bar yAxisId="left" dataKey="total_score" name="Marks scored" fill="var(--primary-red)" radius={[6, 6, 0, 0]} />
+                        <Line yAxisId="right" type="monotone" dataKey="accuracy_percentage" name="Correct answers %" stroke="#3A8B53" strokeWidth={3} dot={{ r: 4 }} />
                       </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                {/* Chart 2: Cognitive Readiness (ICRS) & Latent Ability Progression */}
-                <div style={cardStyle}>
-                  <div style={{ marginBottom: 14 }}>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      🧠 Integrated Cognitive Readiness (ICRS) Evolution
-                    </h3>
-                    <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                      Longitudinal readiness metric combining IRT ability, elimination discipline, and pacing.
-                    </p>
-                  </div>
-                  <div style={{ height: 260, width: '100%' }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={timelineData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'} />
-                        <XAxis dataKey="display_label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                        <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} unit="/100" />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: isDark ? 'var(--deep-navy)' : 'var(--bg-card)',
-                            borderColor: isDark ? 'var(--text-secondary)' : 'var(--border-color)',
-                            borderRadius: 'var(--radius)',
-                            fontSize: 12,
-                          }}
-                          formatter={(value: any, name: any) => [`${value} / 100`, name]}
-                          labelFormatter={(_: any, items: any) => {
-                            const item = items?.[0]?.payload;
-                            return item ? `${item.display_label}: ${item.exam_name}` : '';
-                          }}
-                        />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Line type="monotone" dataKey="icrs_score" name="ICRS Readiness" stroke="#8b5cf6" strokeWidth={3} dot={{ r: 5 }} />
-                        <Line type="monotone" dataKey="satoi_score" name="SATOI Stamina" stroke="#06b6d4" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 4 }} />
-                      </LineChart>
                     </ResponsiveContainer>
                   </div>
                 </div>
@@ -2063,10 +2036,10 @@ export function PsychometricReportView({
                 <div style={cardStyle}>
                   <div style={{ marginBottom: 14 }}>
                     <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      🎯 Tactical Elimination (OEEI) vs Guessing Impulse (GTI)
+                      🎯 Smart elimination vs blind guessing
                     </h3>
                     <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                      Higher elimination conversion (OEEI) and lower impulse guesswork (GTI) signify elite exam temperament.
+                      Green bar: how often ruling out options led you to the right answer (higher is better). Yellow bar: how often you guessed (lower is better).
                     </p>
                   </div>
                   <div style={{ height: 260, width: '100%' }}>
@@ -2089,8 +2062,8 @@ export function PsychometricReportView({
                           }}
                         />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="oeei_pct" name="Elimination Precision (OEEI %)" fill="#3A8B53" radius={[6, 6, 0, 0]} />
-                        <Bar dataKey="gti_pct" name="Guessing Risk (GTI %)" fill="#F2B623" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="oeei_pct" name="Smart Elimination %" fill="#3A8B53" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="gti_pct" name="Blind Guessing %" fill="#F2B623" radius={[6, 6, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -2100,10 +2073,10 @@ export function PsychometricReportView({
                 <div style={cardStyle}>
                   <div style={{ marginBottom: 14 }}>
                     <h3 style={{ fontSize: 16, fontWeight: 800, margin: '0 0 4px 0', color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)' }}>
-                      ⚡ IRT Latent Ability (θ) Curve Progression
+                      ⚡ Subject understanding, test by test
                     </h3>
                     <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                      Item Response Theory latent skill calibrated across item discrimination (a), difficulty (b), and guessing floor (c).
+                      How well you know the subject, out of 100. Getting hard questions right raises it more than easy ones. Higher is better.
                     </p>
                   </div>
                   <div style={{ height: 260, width: '100%' }}>
@@ -2111,7 +2084,7 @@ export function PsychometricReportView({
                       <AreaChart data={timelineData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'var(--border-color)'} />
                         <XAxis dataKey="display_label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                        <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} domain={[-1, 3]} />
+                        <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} domain={[0, 100]} unit="/100" />
                         <Tooltip
                           contentStyle={{
                             backgroundColor: isDark ? 'var(--deep-navy)' : 'var(--bg-card)',
@@ -2119,14 +2092,14 @@ export function PsychometricReportView({
                             borderRadius: 'var(--radius)',
                             fontSize: 12,
                           }}
-                          formatter={(value: any) => [`+${Number(value).toFixed(2)} θ`, 'Latent Ability']}
+                          formatter={(value: any) => [`${value} / 100`, 'Subject Understanding']}
                           labelFormatter={(_: any, items: any) => {
                             const item = items?.[0]?.payload;
                             return item ? `${item.display_label}: ${item.exam_name}` : '';
                           }}
                         />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Area type="monotone" dataKey="irt_theta" name="IRT Ability (θ)" stroke="var(--primary-red)" fill="rgba(var(--primary-red-rgb), 0.2)" strokeWidth={3} dot={{ r: 5 }} />
+                        <Area type="monotone" dataKey="understanding_score" name="Subject Understanding" stroke="var(--primary-red)" fill="rgba(var(--primary-red-rgb), 0.2)" strokeWidth={3} dot={{ r: 5 }} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -2136,23 +2109,26 @@ export function PsychometricReportView({
               {/* Side-by-Side Exam Comparison Matrix Table */}
               <div style={cardStyle}>
                 <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Award size={20} color="var(--primary-red)" /> Longitudinal Cross-Exam Comparison Matrix
+                  <Award size={20} color="var(--primary-red)" /> Compare your tests side by side
                 </h3>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '-8px 0 14px 0' }}>
+                  For Guessing, lower is better. For every other column, higher is better.
+                </p>
                 <div style={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: `2px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'var(--border-color)'}`, textAlign: 'left' }}>
                         <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>#</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Exam Paper</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Test</th>
                         <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Date</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Score</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Accuracy</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>ICRS</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>IRT θ</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>GTI (Impulse)</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>OEEI (Elimination)</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>SATOI (Stamina)</th>
-                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Pacing</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Marks</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Correct</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Readiness</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Understanding</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Guessing</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Elimination</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Time & Focus</th>
+                        <th style={{ padding: '10px 12px', color: 'var(--text-muted)' }}>Pace</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2182,13 +2158,13 @@ export function PsychometricReportView({
                                 {item.accuracy_percentage}%
                               </td>
                               <td style={{ padding: '10px 12px', fontWeight: 800, color: '#8b5cf6' }}>{item.icrs_score}/100</td>
-                              <td style={{ padding: '10px 12px', fontWeight: 700, color: 'var(--primary-red)' }}>+{Number(item.irt_theta).toFixed(2)} θ</td>
+                              <td style={{ padding: '10px 12px', fontWeight: 700, color: '#3A8B53' }}>{item.understanding_score}/100</td>
                               <td style={{ padding: '10px 12px', color: item.gti_score <= 0.22 ? '#3A8B53' : '#F2B623' }}>{(item.gti_score * 100).toFixed(1)}%</td>
                               <td style={{ padding: '10px 12px', color: item.oeei_score >= 0.70 ? '#3A8B53' : '#8b5cf6' }}>{(item.oeei_score * 100).toFixed(1)}%</td>
                               <td style={{ padding: '10px 12px', color: '#06b6d4' }}>{item.satoi_score}/100</td>
                               <td style={{ padding: '10px 12px' }}>
                                 <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 'var(--radius)', backgroundColor: 'rgba(var(--primary-red-rgb), 0.1)', color: 'var(--primary-red)' }}>
-                                  {formatEnum(item.pacing_status)}
+                                  {item.pacing_label}
                                 </span>
                               </td>
                             </tr>

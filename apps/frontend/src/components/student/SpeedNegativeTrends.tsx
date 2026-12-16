@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell, LabelList } from 'recharts';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { guardedFetch } from '../../utils/apiGuard';
 
@@ -26,25 +26,44 @@ interface TrendData {
   };
 }
 
-// One series per chart, so one hue (teal: passes contrast on light and dark cards). Text stays in text colours.
-const SERIES = 'var(--info-primary, #199eae)';
-const tick = { fontSize: 11, fill: 'var(--text-muted)' };
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+// Older tests are drawn light, the newest one solid, so the eye lands on "where am I now".
+const BAR_OLD = 'rgba(25, 158, 174, 0.35)';
+const BAR_LATEST = 'var(--info-primary, #199eae)';
+const GOOD = '#3A8B53';
+const WARN = '#C2410C';
+const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** Recent half of the tests vs the earlier half, in plain words (none until there are enough tests). */
-function speedChange(v?: number): string | null {
-  if (v === undefined) return null;
-  if (v === 0) return 'same pace as your earlier tests';
-  return `${Math.abs(v)}s ${v < 0 ? 'faster' : 'slower'} per question than your earlier tests`;
+/** 42 → "42 sec", 1301 → "21 min 41 sec": raw seconds are hard to read once they pass a minute. */
+export function formatDuration(totalSeconds: number): string {
+  const s = Math.round(Math.abs(Number(totalSeconds) || 0));
+  if (s < 60) return `${s} sec`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h} hr ${m} min`;
+  return sec ? `${m} min ${sec} sec` : `${m} min`;
 }
 
-function negativeChange(v?: number): string | null {
-  if (v === undefined) return null;
-  if (v === 0) return 'same as your earlier tests';
-  return `${Math.abs(v)} ${v < 0 ? 'fewer' : 'more'} marks lost per test than earlier`;
+/** Compact version for the label on top of a bar: "45s", "2m 10s", "1h 5m". */
+function shortDuration(totalSeconds: number): string {
+  const s = Math.round(Math.abs(Number(totalSeconds) || 0));
+  if (s < 60) return `${s}s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  return s % 60 ? `${m}m ${s % 60}s` : `${m}m`;
 }
 
-/** Speed (seconds per answered question) and marks lost to wrong answers, test by test. Pro only. */
+const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
+
+/** One plain sentence telling the student whether things are going the right way. */
+function verdict(change: number | undefined, better: string, worse: string, same: string) {
+  if (change === undefined) return { text: 'Take a few more tests to see whether this is improving.', color: 'var(--text-muted)' };
+  if (change === 0) return { text: same, color: 'var(--text-muted)' };
+  return change < 0 ? { text: `✅ ${better}`, color: GOOD } : { text: `⚠️ ${worse}`, color: WARN };
+}
+
+/** Speed (time per answered question) and marks lost to wrong answers, one bar per test. Pro only. */
 export function SpeedNegativeTrends() {
   const { isMobile } = useBreakpoint();
   const [data, setData] = useState<TrendData | null>(null);
@@ -59,9 +78,28 @@ export function SpeedNegativeTrends() {
   }, []);
 
   if (!data || !data.summary || data.tests.length < 2) return null;
-  // Keyed by position: two tests on the same day share a date label, which would merge their points
-  const points = data.tests.map((t, i) => ({ ...t, idx: i, label: shortDate(t.date) }));
+  // "Test 1, Test 2…" instead of dates: several tests on one day would otherwise share a label
+  const points = data.tests.map((t, i) => ({
+    ...t,
+    label: `Test ${i + 1}`,
+    negative_marks: round2(t.negative_marks),
+  }));
+  const lastIdx = points.length - 1;
+  const showValues = points.length <= 10; // with more bars the numbers would overlap
   const s = data.summary;
+
+  const speed = verdict(
+    s.speed_change,
+    `You are getting faster: ${formatDuration(s.speed_change ?? 0)} quicker per question than before.`,
+    `You are getting slower: ${formatDuration(s.speed_change ?? 0)} more per question than before.`,
+    'Your speed is the same as before.',
+  );
+  const negative = verdict(
+    s.negative_marks_change,
+    `You are losing fewer marks: ${Math.abs(round2(s.negative_marks_change ?? 0))} less per test than before.`,
+    `You are losing more marks: ${Math.abs(round2(s.negative_marks_change ?? 0))} more per test than before. Skip questions you are unsure of.`,
+    'You are losing about the same marks as before.',
+  );
 
   const card: React.CSSProperties = {
     background: 'var(--bg-card)',
@@ -69,48 +107,71 @@ export function SpeedNegativeTrends() {
     borderRadius: 'var(--radius)',
     padding: isMobile ? 14 : 18,
     minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
   };
 
-  const chart = (key: 'seconds_per_question' | 'negative_marks', name: string, unit: string) => (
-    <div style={{ width: '100%', height: 200 }}>
-      <ResponsiveContainer>
-        <LineChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="var(--border-color)" strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="idx" tick={tick} axisLine={false} tickLine={false} minTickGap={20} tickFormatter={(i: number) => points[i]?.label ?? ''} />
-          <YAxis tick={tick} axisLine={false} tickLine={false} width={36} />
-          <Tooltip
-            contentStyle={{ borderRadius: 6, border: '1px solid var(--border-color)', fontSize: 12 }}
-            labelFormatter={(_: any, payload: any) => (payload?.[0]?.payload ? `${payload[0].payload.exam} · ${payload[0].payload.label}` : '')}
-            formatter={(v: any) => [`${v}${unit}`, name]}
-          />
-          <Line type="monotone" dataKey={key} stroke={SERIES} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} connectNulls />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
+  const chart = (key: 'seconds_per_question' | 'negative_marks') => {
+    const isTime = key === 'seconds_per_question';
+    const fmt = (v: number) => (isTime ? shortDuration(v) : `${v}`);
+    return (
+      <div style={{ width: '100%', height: 190, marginTop: 'auto' }}>
+        <ResponsiveContainer>
+          <BarChart data={points} margin={{ top: 22, right: 4, left: 4, bottom: 0 }}>
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} interval={0} minTickGap={0} />
+            <Tooltip
+              cursor={{ fill: 'rgba(0,0,0,0.04)' }}
+              contentStyle={{ borderRadius: 6, border: '1px solid var(--border-color)', fontSize: 12 }}
+              labelFormatter={(_: any, payload: any) => {
+                const p = payload?.[0]?.payload;
+                return p ? `${p.label}: ${p.exam} (${longDate(p.date)})` : '';
+              }}
+              formatter={(v: any, _n: any, item: any) =>
+                isTime
+                  ? [formatDuration(v), 'Time per question']
+                  : [`${v} marks (${item?.payload?.wrong ?? 0} wrong answers)`, 'Marks lost']
+              }
+            />
+            <Bar dataKey={key} radius={[4, 4, 0, 0]} maxBarSize={44}>
+              {points.map((_, i) => (
+                <Cell key={i} fill={i === lastIdx ? BAR_LATEST : BAR_OLD} />
+              ))}
+              {showValues && (
+                <LabelList dataKey={key} position="top" formatter={(v: any) => fmt(v)} style={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-primary)' }} />
+              )}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  };
+
+  const headline: React.CSSProperties = { fontWeight: 800, fontSize: 15, color: 'var(--text-primary)' };
+  const message = (v: { text: string; color: string }): React.CSSProperties => ({ fontSize: 13, fontWeight: 700, color: v.color, margin: '6px 0 2px', lineHeight: 1.4 });
+  const sub: React.CSSProperties = { fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 6 };
 
   return (
-    <section aria-label="Speed and negative marking over time" style={{ margin: isMobile ? '16px 0' : '24px 0' }}>
+    <section aria-label="Your speed and negative marks over time" style={{ margin: isMobile ? '16px 0' : '24px 0' }}>
       <h3 style={{ fontSize: isMobile ? 16 : 18, fontWeight: 800, margin: '0 0 4px', color: 'var(--text-primary)' }}>
-        Speed and negative marking over time
+        Your speed and negative marks
       </h3>
-      <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-muted)' }}>Your last {s.tests} completed tests, oldest first.</p>
+      <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-muted)' }}>
+        Each bar is one test. Oldest on the left, your latest test (darker bar) on the right. Shorter bars are better.
+      </p>
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12 }}>
         <div style={card} data-testid="speed-trend">
-          <div style={{ fontWeight: 700, fontSize: 14 }}>Time per answered question</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '2px 0 8px' }}>
-            Average {s.average_seconds_per_question}s
-            {speedChange(s.speed_change) ? ` · ${speedChange(s.speed_change)}` : ''}
-          </div>
-          {chart('seconds_per_question', 'Seconds per question', 's')}
+          <div style={headline}>⏱️ How long you take per question</div>
+          <div style={message(speed)}>{speed.text}</div>
+          <div style={sub}>Your average: {formatDuration(s.average_seconds_per_question)} per question</div>
+          {chart('seconds_per_question')}
         </div>
         <div style={card} data-testid="negative-trend">
-          <div style={{ fontWeight: 700, fontSize: 14 }}>Marks lost to wrong answers</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '2px 0 8px' }}>
-            {s.total_negative_marks} in total, {s.average_negative_marks} per test
-            {negativeChange(s.negative_marks_change) ? ` · ${negativeChange(s.negative_marks_change)}` : ''}
+          <div style={headline}>❌ Marks you lost to wrong answers</div>
+          <div style={message(negative)}>{negative.text}</div>
+          <div style={sub}>
+            Your average: {round2(s.average_negative_marks)} marks lost per test ({round2(s.total_negative_marks)} in total)
           </div>
-          {chart('negative_marks', 'Marks lost', '')}
+          {chart('negative_marks')}
         </div>
       </div>
     </section>
