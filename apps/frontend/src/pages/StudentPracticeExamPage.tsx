@@ -41,7 +41,8 @@ export function StudentPracticeExamPage() {
   const [searchParams] = useSearchParams();
 
   // URL Params
-  const gExam = searchParams.get('exam') || 'UPSC CSE';
+  // No exam in the link means every exam, never a hidden default exam
+  const gExam = searchParams.get('exam') || 'All Exams';
   // What the exam picker shows: the exam's current type code, even for links made before a code rename
   const gExamLabel = gExam === 'All Exams' || gExam.includes(',') ? gExam : extractCanonicalExamName(gExam);
   const gYear = searchParams.get('year') || '';
@@ -923,7 +924,8 @@ export function StudentPracticeExamPage() {
                 const cleaned = e.trim().toLowerCase();
                 return cleaned.includes('upsc') ? 'upsc' : cleaned;
               })
-              .filter(Boolean)
+              // "All Exams" is no filter, so the no-exam fallback tiers below apply
+              .filter((e) => e && e !== 'all exams' && e !== 'all')
               .join(',')
           : '';
 
