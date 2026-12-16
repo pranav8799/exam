@@ -57,7 +57,7 @@ export function MockSelectionPage() {
   const [isTaxonomyLoading, setIsTaxonomyLoading] = useState<boolean>(true);
 
   // Form selections matching StudentPracticeExamPage
-  const [selectedExam, setSelectedExam] = useState<string>('UPSC CSE');
+  // An empty list means "All Exams": the practice link then carries no exam filter
   const [selectedExamsList, setSelectedExamsList] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState<string>('');
   const [selectedYearsList, setSelectedYearsList] = useState<string[]>([]);
@@ -119,7 +119,6 @@ export function MockSelectionPage() {
 
         const distinctExams = sortExamLabels(dynamicExams);
         setAvailableExams(distinctExams.length > 0 ? distinctExams : [defaultExamLabel()]);
-        setSelectedExam((prev) => extractCanonicalExamName(prev));
       } catch (err) {
         console.warn('Exam years fetch warning:', err);
       } finally {
@@ -308,11 +307,7 @@ export function MockSelectionPage() {
   // contract as handleStartPracticeTest below — does not touch the builder form's state.
   const startPracticeFor = (subject: string) => {
     const queryParams = new URLSearchParams();
-    if (selectedExamsList.length > 0) {
-      queryParams.set('exam', selectedExamsList.join(','));
-    } else if (selectedExam) {
-      queryParams.set('exam', selectedExam);
-    }
+    queryParams.set('exam', selectedExamsList.length > 0 ? selectedExamsList.join(',') : 'All Exams');
     if (selectedYearsList.length > 0) {
       queryParams.set('year', formatTaxonomyParam(selectedYearsList));
     } else if (yearOptions.length > 0) {
@@ -520,12 +515,8 @@ export function MockSelectionPage() {
     e.preventDefault();
     const queryParams = new URLSearchParams();
 
-    // Support multi-select exams
-    if (selectedExamsList.length > 0) {
-      queryParams.set('exam', selectedExamsList.join(','));
-    } else if (selectedExam) {
-      queryParams.set('exam', selectedExam);
-    }
+    // Support multi-select exams; none selected means "All Exams", never a hidden default exam
+    queryParams.set('exam', selectedExamsList.length > 0 ? selectedExamsList.join(',') : 'All Exams');
     if (selectedYearsList.length > 0) {
       queryParams.set('year', formatTaxonomyParam(selectedYearsList));
     } else if (yearOptions.length > 0) {
