@@ -8,7 +8,7 @@ There is no admin page for this yet. Read it with SQL (below) or, for the billed
 
 | Feature (`feature`) | Where it runs | What `exam_id` / `attempt_id` / `detail` hold |
 |---|---|---|
-| `translation` | Gemini fallback of `GoogleTranslationService` (used when Cloud Translation fails or has no credentials) | `exam_id` when translating a whole exam; `detail` = target language (`hi`, `mr`, …). Translations made on demand while a student views a question have no `exam_id`. |
+| `translation` | `GeminiApiTranslationService`, the only translator (exam pipeline, on-demand, nightly jobs, explanations) | `exam_id` when translating a whole exam; `detail` = target language (`Hindi`, `Marathi`, …). Translations made on demand while a student views a question have no `exam_id`. |
 | `knowledge_tagging` | `KnowledgeAIExtractor` (concepts / entities / relationships per batch of questions) | `exam_id` when enriching an exam |
 | `attempt_report` | `ReportAISynthesizer` for one submitted attempt | `exam_id`, `attempt_id`, `user_id` |
 | `cumulative_report` | `ReportAISynthesizer` for a student's all-exams report | `user_id` (exam and attempt are not single ids, so they are empty) |

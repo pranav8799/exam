@@ -52,7 +52,7 @@ def translate_exam_questions_task(
     task_id: Optional[str] = None,
     execution_engine: str = "Celery Worker",
 ):
-    """Celery background worker entry point to run exam question translation across 22 Indian languages."""
+    """Celery background worker entry point to translate an exam's questions into the active translation languages."""
     t_id = task_id or str(uuid.uuid4())
     log = TaskLoggerAdapter(logger, task_id=t_id)
     log.info(f"⚡ [CELERY WORKER DISPATCH] Translating Exam '{exam_id_str}' (Task ID: {t_id})")

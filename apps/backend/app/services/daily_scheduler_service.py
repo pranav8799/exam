@@ -189,17 +189,16 @@ async def run_daily_midnight_dispatch(force: bool = False) -> Dict[str, Any]:
     }
 
 
-# Languages to proactively translate at midnight (in addition to on-demand)
-_MIDNIGHT_TRANSLATE_LANGUAGES = [
-    ("hi", "HINDI"),
-    ("mr", "MARATHI"),
-]
+def _midnight_translate_languages() -> List[Tuple[str, str]]:
+    """(iso, enum) of the active translation languages other than English (TRANSLATION_LANGUAGES)."""
+    from app.core.languages import get_active_translation_languages
+    return [(l.code, l.enum_name) for l in get_active_translation_languages() if l.code != "en"]
 
 
 async def run_midnight_translation_job() -> Dict[str, Any]:
     """
     Proactively translates all un-translated question stems and options
-    into Hindi and Marathi using Google Translate's batch API.
+    into the active translation languages (Hindi and Marathi by default) through the Gemini API.
     """
     if not getattr(settings, "ENABLE_TRANSLATION_PIPELINE", False):
         logger.info("🚫 Midnight translation job skipped (ENABLE_TRANSLATION_PIPELINE is False).")
@@ -218,12 +217,12 @@ async def run_midnight_translation_job() -> Dict[str, Any]:
             Question, QuestionTranslation, QuestionOption, OptionTranslation, LanguageCode
         )
         from app.core.languages import normalize_language
-        from app.services.google_translation_service import GoogleTranslationService
+        from app.services.gemini_api_translation_service import GeminiApiTranslationService
         from app.db.upsert import bulk_upsert_translations
 
-        translator = GoogleTranslationService()
+        translator = GeminiApiTranslationService()
 
-        for target_iso, target_enum in _MIDNIGHT_TRANSLATE_LANGUAGES:
+        for target_iso, target_enum in _midnight_translate_languages():
             cache_key = f"midnight_translation:{target_enum}:{date_str}"
             already_done = await cache.get(cache_key)
             if already_done:
@@ -381,7 +380,7 @@ async def run_midnight_translation_job() -> Dict[str, Any]:
         from app.services.explanation_translation_service import translate_explanations
         async with async_session_factory() as session:
             explanation_counts = await translate_explanations(
-                session, translator, target_languages=[iso for iso, _ in _MIDNIGHT_TRANSLATE_LANGUAGES],
+                session, translator, target_languages=[iso for iso, _ in _midnight_translate_languages()],
             )
     except Exception as expl_err:
         logger.error(f"⚠️ Midnight explanation translation failed (retried tomorrow): {expl_err}", exc_info=True)

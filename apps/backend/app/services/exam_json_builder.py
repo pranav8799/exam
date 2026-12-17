@@ -93,13 +93,19 @@ class ExamJsonBuilder:
                 opt_trans_map.setdefault(ot.option_id, []).append(ot)
 
         # On-Demand Translation for Exam Attempt Questions
-        from app.core.languages import normalize_language
+        from app.core.languages import normalize_language, is_active_translation_language
         from app.config.settings import get_settings
         target_iso, target_enum = normalize_language(target_language)
-        if target_enum != "ENGLISH" and get_settings().ENABLE_TRANSLATION_PIPELINE:
+        # Only the active translation languages (TRANSLATION_LANGUAGES) are translated, so no
+        # Gemini credits go to a language the platform does not offer yet
+        if (
+            target_enum != "ENGLISH"
+            and is_active_translation_language(target_iso)
+            and get_settings().ENABLE_TRANSLATION_PIPELINE
+        ):
             try:
                 from app.db.models import LanguageCode
-                from app.services.google_translation_service import GoogleTranslationService
+                from app.services.gemini_api_translation_service import GeminiApiTranslationService
                 try:
                     lang_db_enum = LanguageCode[target_enum]
                 except (KeyError, AttributeError):
@@ -152,7 +158,7 @@ class ExamJsonBuilder:
                                 )
                             )
 
-                    translator = GoogleTranslationService()
+                    translator = GeminiApiTranslationService()
                     to_persist_qt = []
                     to_persist_ot = []
 
@@ -160,26 +166,32 @@ class ExamJsonBuilder:
                         trans_q_texts = await translator.translate_batch(
                             [txt for _, txt in missing_q], target_language=target_iso, source_language="en"
                         )
-                        for (q, _), t_txt in zip(missing_q, trans_q_texts):
+                        # A failed text comes back as the English: shown now, but not saved, so a
+                        # later request or the nightly job translates it again
+                        failed_q = set(translator.failed_texts)
+                        for (q, src), t_txt in zip(missing_q, trans_q_texts):
                             new_qt = QuestionTranslation(
                                 question_id=q.id,
                                 language=lang_db_enum,
                                 question_text=t_txt,
                             )
-                            to_persist_qt.append(new_qt)
+                            if src not in failed_q:
+                                to_persist_qt.append(new_qt)
                             trans_map.setdefault(q.id, []).append(new_qt)
 
                     if missing_o:
                         trans_o_texts = await translator.translate_batch(
                             [txt for _, txt in missing_o], target_language=target_iso, source_language="en"
                         )
-                        for (opt, _), t_txt in zip(missing_o, trans_o_texts):
+                        failed_o = set(translator.failed_texts)
+                        for (opt, src), t_txt in zip(missing_o, trans_o_texts):
                             new_ot = OptionTranslation(
                                 option_id=opt.id,
                                 language=lang_db_enum,
                                 option_text=t_txt,
                             )
-                            to_persist_ot.append(new_ot)
+                            if src not in failed_o:
+                                to_persist_ot.append(new_ot)
                             opt_trans_map.setdefault(opt.id, []).append(new_ot)
 
                     # Persist translations in an isolated database session with idempotent conflict handling

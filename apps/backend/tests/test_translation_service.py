@@ -10,7 +10,7 @@ from app.core.languages import (
     get_all_supported_languages,
     get_22_indian_languages,
 )
-from app.services.google_translation_service import (
+from app.services.text_protection import (
     TextProtectionHandler,
 )
 from app.db.models import (
@@ -40,10 +40,23 @@ class TestLanguageCoreAndProtection(unittest.TestCase):
         self.assertEqual(len(supported), 23)
 
     def test_active_translation_languages_limited_to_en_hi_mr(self):
-        from app.core.languages import get_active_translation_languages
+        from app.core.languages import get_active_translation_languages, is_active_translation_language
 
         codes = sorted(l.code for l in get_active_translation_languages())
         self.assertEqual(codes, ["en", "hi", "mr"])
+        self.assertTrue(is_active_translation_language("HINDI"))
+        self.assertTrue(is_active_translation_language(LanguageCode.MARATHI))
+        self.assertFalse(is_active_translation_language("ta"))
+        self.assertFalse(is_active_translation_language("klingon"))
+
+    def test_parse_translation_languages(self):
+        from app.core.languages import parse_translation_languages
+
+        self.assertEqual(parse_translation_languages("en,hi,mr"), ["en", "hi", "mr"])
+        # English is always first, names and enum spellings work, duplicates and typos are dropped
+        self.assertEqual(parse_translation_languages("Marathi, HINDI,hi,xx"), ["en", "mr", "hi"])
+        self.assertEqual(parse_translation_languages(""), ["en"])
+        self.assertEqual(len(parse_translation_languages("all")), 23)
 
     def test_normalize_language(self):
         # Test English
@@ -283,9 +296,10 @@ class TestTranslationServiceAsync(unittest.IsolatedAsyncioTestCase):
 
             service = QuestionTranslationService(session, translation_service=mock_gt_service)
 
-            # Test targeting just Hindi and Tamil for fast verification
+            # Hindi and Marathi (active); Tamil is not an active language, so it is skipped
             target_langs = [
                 LanguageCode.HINDI,
+                LanguageCode.MARATHI,
                 LanguageCode.TAMIL,
             ]
             result = await service.translate_exam(exam.id, target_languages=target_langs)
@@ -304,7 +318,8 @@ class TestTranslationServiceAsync(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(q_trans), 3)
             trans_langs = {t.language for t in q_trans}
             self.assertIn(LanguageCode.HINDI, trans_langs)
-            self.assertIn(LanguageCode.TAMIL, trans_langs)
+            self.assertIn(LanguageCode.MARATHI, trans_langs)
+            self.assertNotIn(LanguageCode.TAMIL, trans_langs)
             self.assertIn(LanguageCode.ENGLISH, trans_langs)
 
             opt_trans = (

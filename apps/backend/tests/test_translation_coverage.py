@@ -145,7 +145,7 @@ async def test_coverage_per_exam_and_language(client):
 async def test_starting_translation(client, monkeypatch):
     started = []
 
-    async def fake_exam(exam_id):
+    async def fake_exam(exam_id, force=False):
         started.append(("exam", exam_id))
 
     async def fake_all():

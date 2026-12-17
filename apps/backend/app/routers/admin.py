@@ -1877,7 +1877,8 @@ async def trigger_exam_translation(
     session: AsyncSession = Depends(get_async_session),
 ):
     """
-    Manually trigger or retry question translation into all 22 Indian languages for an exam.
+    Manually trigger or retry question translation for an exam into the active translation
+    languages (TRANSLATION_LANGUAGES; default English, Hindi, Marathi) through the Gemini API.
     Runs in the background via Celery or BackgroundTasks.
     """
     from app.config.settings import get_settings
