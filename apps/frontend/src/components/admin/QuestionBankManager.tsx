@@ -70,6 +70,9 @@ interface QuestionCatalogItem {
   topic_name?: string;
   subtopic_name?: string;
   subtopic_code?: string;
+  core_concept_raw?: string | null;
+  nature_raw?: string | null;
+  approach_raw?: string | null;
   options: QuestionOptionItem[];
   explanation?: {
     core_concept?: string;
@@ -301,6 +304,9 @@ export function QuestionBankManager({ onNavigate }: QuestionBankManagerProps) {
         topic_name: q.topic_name || q.hierarchy?.[0]?.topic_name || 'General Topic',
         subtopic_name: q.subtopic_name || q.hierarchy?.[0]?.subtopic_name || 'Core Concept',
         subtopic_code: q.subtopic_code || q.hierarchy?.[0]?.subtopic_code || 'SUB-01',
+        core_concept_raw: q.core_concept_raw || null,
+        nature_raw: q.nature_raw || null,
+        approach_raw: q.approach_raw || null,
         options: (q.options || []).map((opt: any, optIdx: number) => ({
           option_id: opt.option_id || opt.id,
           option_label: opt.option_label || String.fromCharCode(65 + optIdx),
@@ -1469,6 +1475,9 @@ export function QuestionBankManager({ onNavigate }: QuestionBankManagerProps) {
                         subject_name: selectedQuestion.subject_name,
                         topic_name: selectedQuestion.topic_name,
                         subtopic_name: selectedQuestion.subtopic_name,
+                        core_concept_raw: selectedQuestion.core_concept_raw,
+                        nature_raw: selectedQuestion.nature_raw,
+                        approach_raw: selectedQuestion.approach_raw,
                         options: selectedQuestion.options,
                         explanation: selectedQuestion.explanation,
                       }}

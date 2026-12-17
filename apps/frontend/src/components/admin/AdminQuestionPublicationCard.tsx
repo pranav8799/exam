@@ -44,6 +44,9 @@ export interface AdminQuestionPublicationData {
   assets?: QuestionAsset[];
   question_type_tag?: string | null;
   cognitive_skill?: string | null;
+  core_concept_raw?: string | null;
+  nature_raw?: string | null;
+  approach_raw?: string | null;
   explanation?: {
     detailed_solution?: string | null;
     reverse_logic?: string | null;
@@ -224,9 +227,27 @@ export function AdminQuestionPublicationCard({
           [Nano Theme: {nanoTheme}]
         </span>
 
+        {question.core_concept_raw?.trim() && (
+          <span style={{ color: '#0F766E' }}>
+            [Core Concept: {question.core_concept_raw.trim()}]
+          </span>
+        )}
+
         <span style={{ color: '#854D0E' }}>
           [Difficulty: {formattedDiff}]
         </span>
+
+        {question.nature_raw?.trim() && (
+          <span style={{ color: '#BE185D' }}>
+            [Nature: {question.nature_raw.trim()}]
+          </span>
+        )}
+
+        {question.approach_raw?.trim() && (
+          <span style={{ color: '#4338CA' }}>
+            [Approach: {question.approach_raw.trim()}]
+          </span>
+        )}
 
         {qType && (
           <span style={{ color: '#1D4ED8' }}>
