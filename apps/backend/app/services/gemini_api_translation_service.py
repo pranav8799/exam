@@ -1,11 +1,12 @@
 """Translation through the Gemini Developer API (generativelanguage.googleapis.com, GEMINI_API_KEY).
 
-Used when TRANSLATION_ENGINE is "gemini_api". It needs only the API key the embeddings already use:
-no Vertex AI, no GCP project or service-account file.
+The only translator of the platform: exam pipeline, on-demand translation, the nightly jobs and
+explanations all go through it. It needs only the API key the embeddings already use: no Vertex AI,
+no GCP project or service-account file.
 
 Texts go to the model in chunks; each request asks for a JSON array with one translation per input,
-in order. Formulas, images, HTML and tables are masked first (same masking as the other engines), so
-the model only sees prose and sentinel tokens it must keep.
+in order. Formulas, images, HTML and tables are masked first, so the model only sees prose and
+sentinel tokens it must keep.
 
 A text the model could not translate (request kept failing, wrong number of items back, a sentinel
 token lost) comes back as the original English, and is listed in `failed_texts` so callers can skip
@@ -22,7 +23,7 @@ import httpx
 from app.config.logger import setup_logger
 from app.config.settings import get_settings
 from app.core.languages import get_language_info, normalize_language
-from app.services.google_translation_service import TextProtectionHandler
+from app.services.text_protection import TextProtectionHandler
 
 logger = setup_logger("GeminiApiTranslation")
 

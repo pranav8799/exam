@@ -299,7 +299,7 @@ key, explanation indexing, translation — the latter three are names from the o
 ### 8.1 Background follow-ups (fired from `async_process_exam_pdf`, never block extraction)
 | Job | Code | What it does | Run type |
 |---|---|---|---|
-| Translation | `tasks/translation_tasks.py` → `QuestionTranslationService.translate_exam` | Only if `ENABLE_TRANSLATION_PIPELINE` (default **True**, engine `open_source` MarianMT or `google`). Target = `ACTIVE_TRANSLATION_LANGUAGE_CODES`. A midnight reconciliation task backfills gaps. | `QUESTION_TRANSLATION` |
+| Translation | `tasks/translation_tasks.py` → `QuestionTranslationService.translate_exam` | Only if `ENABLE_TRANSLATION_PIPELINE` (default **True**). Always the Gemini Developer API (`GeminiApiTranslationService`, `GEMINI_API_KEY`). Target = `ACTIVE_TRANSLATION_LANGUAGE_CODES`, from `TRANSLATION_LANGUAGES`. A midnight reconciliation task backfills gaps. | `QUESTION_TRANSLATION` |
 | Knowledge enrichment | `tasks/enrichment_tasks.py` → `knowledge/enrichment_service.py` | LLM (`KNOWLEDGE_AI_MODEL_NAME`, default `gemini-2.5-flash`, 8 questions per call) extracts concepts/entities/relationships into `knowledge_tags_ai`, links them to canonical knowledge nodes, and — only for questions still on the placeholder syllabus rows — fills Subject › Microtheme › Nano Theme and difficulty. Rule-based extraction is the fallback. Cached per question text + prompt version. | `KNOWLEDGE_ENRICHMENT` |
 | Vectorization | `tasks/vector_tasks.py` → `SearchIndexRunner().run("upload", kind="vectors")` | Gemini embeddings + BM25 statistics for the paper. Similar-question **lists** are not rebuilt here; an admin runs that. If another index run is active, only this exam's embeddings are made. | search-index run (Admin → Similar Questions) |
 
@@ -345,7 +345,8 @@ cropped pictures `cropped_assets/…png`. Local scratch: `./temp_uploads`, `./te
 | `CELERY_TASK_ALWAYS_EAGER` | False (True in tests) | Run Celery tasks inline |
 | `STORAGE_TYPE`, `S3_*` | — | Where PDFs and cropped images go |
 | `ENABLE_TRANSLATION_PIPELINE` | True | Post-extraction translation |
-| `TRANSLATION_ENGINE` | `open_source` | MarianMT or Google |
+| `TRANSLATION_LANGUAGES` | `en,hi,mr` | Languages content is translated into; `all` = English + 22 Indian languages |
+| `GEMINI_TRANSLATION_MODEL` | `gemini-3.8-flash` | Gemini model used for all translation |
 | `KNOWLEDGE_AI_ENABLED`, `KNOWLEDGE_AI_MODEL_NAME`, `KNOWLEDGE_AI_BATCH_SIZE`, `KNOWLEDGE_LLM_*` | True, gemini-2.5-flash, 8 | Enrichment LLM |
 | `PIPELINE_BATCH_SIZE` | 5 | Not used by the current path (graph passes 10) |
 | `MAX_VISION_CONCURRENCY` | 5 | Passed to LangGraph; no effect on the linear graph |

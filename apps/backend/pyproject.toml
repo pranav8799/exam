@@ -17,7 +17,6 @@ dependencies = [
     "fastapi>=0.141.1",
     "fastapi-mail>=1.4.1",
     "google-auth>=2.56.3",
-    "google-cloud-translate>=3.15.0",
     "httpx>=0.28.1",
     "langchain-core>=1.5.3",
     "langchain-google-genai>=4.3.2",
@@ -44,9 +43,6 @@ dependencies = [
     "onnxruntime>=1.29.0",
     "pdfplumber>=0.11.10",
     "sentry-sdk[fastapi]>=2.40.0",
-    "transformers>=4.40.0",
-    "sentencepiece>=0.2.0",
-    "sacremoses>=0.1.1",
     "pgvector>=0.5.1",
 ]
 

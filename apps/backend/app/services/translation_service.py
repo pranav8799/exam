@@ -1,6 +1,7 @@
 """
 Exam Question Translation Pipeline Service.
-Translates all question stems, options, and passages for an exam across all 22 scheduled Indian languages.
+Translates all question stems, options, and passages for an exam into the active translation
+languages (TRANSLATION_LANGUAGES, default English/Hindi/Marathi) through the Gemini Developer API.
 Provides real-time PipelineRun progress tracking and midnight reconciliation for missing translations.
 """
 
@@ -27,10 +28,11 @@ from app.db.models import (
 from app.db.models.pipeline_run import PipelineRun
 from app.core.languages import (
     get_active_translation_languages,
+    is_active_translation_language,
     normalize_language,
     SUPPORTED_LANGUAGES_LIST,
 )
-from app.services.google_translation_service import GoogleTranslationService
+from app.services.gemini_api_translation_service import GeminiApiTranslationService
 from app.cache import invalidate_exam_cache, invalidate_pipeline_status_cache
 
 logger = setup_logger("TranslationPipeline")
@@ -44,16 +46,8 @@ class QuestionTranslationService:
     ):
         self.session = session
         self.settings = get_settings()
-        if translation_service:
-            self.translator = translation_service
-        elif getattr(self.settings, "TRANSLATION_ENGINE", "open_source") == "open_source":
-            from app.services.open_source_translation_service import OpenSourceTranslationService
-            self.translator = OpenSourceTranslationService()
-        elif self.settings.TRANSLATION_ENGINE == "gemini_api":
-            from app.services.gemini_api_translation_service import GeminiApiTranslationService
-            self.translator = GeminiApiTranslationService()
-        else:
-            self.translator = GoogleTranslationService()
+        # Tests pass a fake translator; everything else uses the Gemini Developer API
+        self.translator = translation_service or GeminiApiTranslationService()
 
     async def _get_or_create_pipeline_run(
         self, sess: AsyncSession, exam_id: int
@@ -117,7 +111,8 @@ class QuestionTranslationService:
     ) -> Dict[str, Any]:
         """
         Translates all questions, options, and passages for the specified exam
-        into the specified Indian languages (defaults to all 22 scheduled languages).
+        into the given languages, limited to the active translation languages
+        (TRANSLATION_LANGUAGES; default English, Hindi, Marathi), which are also the default.
         Idempotent: skips any translations already present in the database.
         """
         log = TaskLoggerAdapter(logger, task_id=task_id or str(exam_id))
@@ -137,12 +132,14 @@ class QuestionTranslationService:
             )
 
             # Determine target languages to translate
+            # Only active languages are ever translated, whatever the caller asks for, so no
+            # Gemini credits go to a language the platform does not offer
+            active = [(l.code, l.enum_name) for l in get_active_translation_languages()]
             if target_languages:
-                langs_to_process = [normalize_language(l) for l in target_languages]
+                requested = {normalize_language(l)[0] for l in target_languages if is_active_translation_language(l)}
+                langs_to_process = [pair for pair in active if pair[0] in requested]
             else:
-                langs_to_process = [
-                    (l.code, l.enum_name) for l in get_active_translation_languages()
-                ]
+                langs_to_process = active
 
             # 1. Fetch questions for this exam
             q_stmt = (
@@ -364,7 +361,7 @@ class QuestionTranslationService:
 
             # 7. Finalize PipelineRun
             await self._update_run_status(
-                sess, exam_id, "COMPLETED", "ALL_22_LANGUAGES_TRANSLATED", 100.0
+                sess, exam_id, "COMPLETED", "ALL_LANGUAGES_TRANSLATED", 100.0
             )
             await invalidate_exam_cache(str(exam_id))
 
@@ -407,7 +404,7 @@ class QuestionTranslationService:
         """
         Midnight automated maintenance task:
         Scans all exams in the database, determines if any question, option,
-        or passage is missing translations in any of the 22 languages, and backfills them.
+        or passage is missing translations in any active translation language, and backfills them.
         """
         if not getattr(self.settings, "ENABLE_TRANSLATION_PIPELINE", False):
             logger.info("🚫 Translation pipeline is disabled. Skipping reconcile_all_missing_translations.")

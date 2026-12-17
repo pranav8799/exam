@@ -17,8 +17,8 @@ Ingestion ends at extraction. Nothing that calls an AI model starts automaticall
 - **Embeddings / similar-question index** — **no longer started by an upload**. An admin starts them when
   the papers are ready (reviewed and published), from Admin → Similar Questions or with the two scripts.
 
-Result: **PDF ingestion uses no LLM and no paid API.** Translation (local MarianMT, no API) still starts
-after upload as before.
+Result: **PDF ingestion uses no LLM and no paid API.** Translation (Gemini Developer API, the only
+translation engine) still starts after upload as before.
 
 ### 2.2 Why
 

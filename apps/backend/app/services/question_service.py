@@ -1626,16 +1626,17 @@ class QuestionService:
     ) -> None:
         """Background worker to translate large question batches without blocking the caller."""
         from app.config.settings import get_settings
-        if not get_settings().ENABLE_TRANSLATION_PIPELINE:
+        from app.core.languages import is_active_translation_language
+        if not get_settings().ENABLE_TRANSLATION_PIPELINE or not is_active_translation_language(target_iso):
             return
 
         try:
             from app.db.models import QuestionTranslation, OptionTranslation, PassageTranslation
-            from app.services.google_translation_service import GoogleTranslationService
+            from app.services.gemini_api_translation_service import GeminiApiTranslationService
             from app.db.session import async_session_factory
             from app.db.upsert import bulk_insert_on_conflict_do_nothing
 
-            translator = GoogleTranslationService()
+            translator = GeminiApiTranslationService()
 
             # Batch and deduplicate all texts across stems, options, and passages into 1 call
             raw_texts = (
@@ -1645,24 +1646,33 @@ class QuestionService:
             )
             unique_texts = list(dict.fromkeys(t for t in raw_texts if t and str(t).strip()))
             trans_dict = {}
+            failed: set = set()
             if unique_texts:
                 translated_list = await translator.translate_batch(
                     unique_texts, target_language=target_iso, source_language="en"
                 )
                 trans_dict = dict(zip(unique_texts, translated_list))
+                # Failed texts come back as the English; they are not saved, so a later run retries them
+                failed = set(translator.failed_texts)
 
             bg_q_records = []
             for q, text in missing_stems:
+                if text in failed:
+                    continue
                 t_text = trans_dict.get(text, text)
                 bg_q_records.append(QuestionTranslation(question_id=q.id, language=lang_db_enum, question_text=t_text))
 
             bg_opt_records = []
             for opt, text in missing_options:
+                if text in failed:
+                    continue
                 t_text = trans_dict.get(text, text)
                 bg_opt_records.append(OptionTranslation(option_id=opt.id, language=lang_db_enum, option_text=t_text))
 
             bg_pass_records = []
             for p_id, text in missing_passages:
+                if text in failed:
+                    continue
                 t_text = trans_dict.get(text, text)
                 bg_pass_records.append(PassageTranslation(passage_id=p_id, language=lang_db_enum, passage_text=t_text))
 
@@ -1702,12 +1712,14 @@ class QuestionService:
             return
 
         from app.config.settings import get_settings
-        if not get_settings().ENABLE_TRANSLATION_PIPELINE:
+        from app.core.languages import is_active_translation_language
+        # Only the active translation languages (TRANSLATION_LANGUAGES) cost Gemini credits
+        if not get_settings().ENABLE_TRANSLATION_PIPELINE or not is_active_translation_language(target_iso):
             return
 
         try:
             from app.db.models import LanguageCode, QuestionTranslation, OptionTranslation, PassageTranslation
-            from app.services.google_translation_service import GoogleTranslationService
+            from app.services.gemini_api_translation_service import GeminiApiTranslationService
 
             try:
                 lang_db_enum = LanguageCode[target_enum]
@@ -1816,7 +1828,7 @@ class QuestionService:
                         )
                     )
 
-            translator = GoogleTranslationService()
+            translator = GeminiApiTranslationService()
 
             # Batch and deduplicate all texts across stems, options, and passages into a single call
             raw_texts = (
@@ -1826,11 +1838,14 @@ class QuestionService:
             )
             unique_texts = list(dict.fromkeys(t for t in raw_texts if t and str(t).strip()))
             trans_dict = {}
+            failed: set = set()
             if unique_texts:
                 translated_list = await translator.translate_batch(
                     unique_texts, target_language=target_iso, source_language="en"
                 )
                 trans_dict = dict(zip(unique_texts, translated_list))
+                # Failed texts come back as the English: shown in this response, not saved
+                failed = set(translator.failed_texts)
 
             new_q_records = []
             for (q, text) in missing_q_stems:
@@ -1838,6 +1853,8 @@ class QuestionService:
                 qt_map.setdefault(q.id, {})[target_enum] = t_text
                 qt_map[q.id][lang_db_enum] = t_text
                 qt_map[q.id][target_iso] = t_text
+                if text in failed:
+                    continue
                 new_q_records.append(QuestionTranslation(
                     question_id=q.id,
                     language=lang_db_enum,
@@ -1850,6 +1867,8 @@ class QuestionService:
                 ot_map.setdefault(opt.id, {})[target_enum] = (t_text, None)
                 ot_map[opt.id][lang_db_enum] = (t_text, None)
                 ot_map[opt.id][target_iso] = (t_text, None)
+                if text in failed:
+                    continue
                 new_opt_records.append(OptionTranslation(
                     option_id=opt.id,
                     language=lang_db_enum,
@@ -1862,6 +1881,8 @@ class QuestionService:
                 pt_map.setdefault(p_id, {})[target_enum] = t_text
                 pt_map[p_id][lang_db_enum] = t_text
                 pt_map[p_id][target_iso] = t_text
+                if text in failed:
+                    continue
                 new_pass_records.append(PassageTranslation(
                     passage_id=p_id,
                     language=lang_db_enum,

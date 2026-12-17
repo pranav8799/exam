@@ -53,7 +53,7 @@ async def translate_explanations(
     """Adds missing Hindi/Marathi explanations and option analyses for `question_ids` (default: all).
 
     `translator` needs `translate_batch(texts, target_language=, source_language=)`, like
-    GoogleTranslationService. Returns counts: explanations_added, analyses_added, failed.
+    GeminiApiTranslationService. Returns counts: explanations_added, analyses_added, failed.
     """
     targets = _target_languages(target_languages)
     totals = {"explanations_added": 0, "analyses_added": 0, "failed": 0}

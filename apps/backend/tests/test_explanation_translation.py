@@ -19,7 +19,6 @@ from app.db.models.question import Question, QuestionOption, OptionTranslation, 
 from app.db.models.explanation import QuestionExplanation
 from app.db.models.enums import QuestionStatus, QuestionSourceType, LanguageCode
 from app.services.explanation_translation_service import translate_explanations
-from app.services.google_translation_service import GoogleTranslationService
 
 test_engine = create_async_engine(
     "sqlite+aiosqlite:///:memory:",
@@ -202,16 +201,37 @@ async def test_exam_translation_pipeline_includes_explanations(client, monkeypat
 
 
 @pytest.mark.anyio
-async def test_failed_translation_is_not_remembered(client, monkeypatch):
-    """The translator returns the original text when it fails; that must not be cached as the translation."""
-    svc = GoogleTranslationService()
-    monkeypatch.setattr(svc, "_get_cloud_translate_client", lambda: None)
-    outcome = {"fail": True}
+async def test_exam_pipeline_skips_inactive_languages(client):
+    """Only the active languages (en, hi, mr) are translated, even if a caller asks for others."""
+    from app.services.translation_service import QuestionTranslationService
 
-    async def fake_gemini(texts, target_language, source_language="en"):
-        return list(texts) if outcome["fail"] else [f"अनुवाद {t}" for t in texts]
+    class RecordingTranslator(FakeTranslator):
+        def __init__(self):
+            super().__init__()
+            self.languages = []
 
-    monkeypatch.setattr(svc, "_translate_with_gemini", fake_gemini)
-    assert await svc.translate_batch(["Retry me please"], target_language="hi") == ["Retry me please"]
-    outcome["fail"] = False
-    assert await svc.translate_batch(["Retry me please"], target_language="hi") == ["अनुवाद Retry me please"]
+        async def translate_batch(self, texts, target_language, source_language="en"):
+            self.languages.append(target_language)
+            return await super().translate_batch(texts, target_language, source_language)
+
+    exam = Exam(code="EXPL-LANGS", name="MPSC (2025)", source_year=2025, exam_type=QuestionSourceType.PYQ,
+                total_questions=1, is_active=True)
+    translator = RecordingTranslator()
+    async with AsyncSession(test_engine, expire_on_commit=False) as s:
+        s.add(exam)
+        await s.commit()
+        await s.refresh(exam)
+        q = Question(exam_id=exam.id, question_number_in_paper=1, status=QuestionStatus.PUBLISHED)
+        s.add(q)
+        await s.commit()
+        await s.refresh(q)
+        s.add(QuestionTranslation(question_id=q.id, language=LanguageCode.ENGLISH, question_text="Capital of India?"))
+        await s.commit()
+        await QuestionTranslationService(session=s, translation_service=translator).translate_exam(
+            exam.id, target_languages=["ta", "hi", "bn"])
+        langs = {
+            t.language for t in (await s.exec(select(QuestionTranslation).where(QuestionTranslation.question_id == q.id))).all()
+        }
+    assert "ta" not in translator.languages and "bn" not in translator.languages
+    assert "hi" in translator.languages
+    assert langs == {LanguageCode.ENGLISH, LanguageCode.HINDI}

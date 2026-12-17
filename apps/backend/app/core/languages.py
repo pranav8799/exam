@@ -151,14 +151,47 @@ def get_22_indian_languages() -> list[LanguageInfo]:
     return [l for l in SUPPORTED_LANGUAGES_LIST if l.code != "en"]
 
 
-# Languages the platform actually translates exam content into (cost control).
-# The full 22-language catalogue above is still used for lookup/normalization.
-ACTIVE_TRANSLATION_LANGUAGE_CODES: list[str] = ["en", "hi", "mr"]
+def parse_translation_languages(raw: str | None) -> list[str]:
+    """ISO codes from a TRANSLATION_LANGUAGES value such as 'en,hi,mr' or 'all'.
+
+    English always comes first (it is the source text). Unknown codes are dropped, so a typo can
+    never fall back to translating into some other language.
+    """
+    if raw and raw.strip().lower() == "all":
+        return [l.code for l in SUPPORTED_LANGUAGES_LIST]
+    codes = ["en"]
+    for part in (raw or "").split(","):
+        part = part.strip().lower()
+        if not part or not is_supported_language(part):
+            continue
+        code, _ = normalize_language(part)
+        if code not in codes:
+            codes.append(code)
+    return codes
+
+
+def _load_active_translation_language_codes() -> list[str]:
+    from app.config.settings import get_settings
+    return parse_translation_languages(get_settings().TRANSLATION_LANGUAGES)
+
+
+# Languages the platform actually translates content into (cost control): the TRANSLATION_LANGUAGES
+# setting, English/Hindi/Marathi by default. The full 22-language catalogue above is still used for
+# lookup/normalization. Read once at startup; a changed setting takes effect on the next deploy.
+ACTIVE_TRANSLATION_LANGUAGE_CODES: list[str] = _load_active_translation_language_codes()
 
 
 def get_active_translation_languages() -> list[LanguageInfo]:
-    """Returns the languages exam content is translated into (English, Hindi, Marathi)."""
+    """Returns the languages content is translated into (TRANSLATION_LANGUAGES; default en, hi, mr)."""
     return [_BY_CODE[c] for c in ACTIVE_TRANSLATION_LANGUAGE_CODES]
+
+
+def is_active_translation_language(lang_input: Any) -> bool:
+    """True if content is translated into this language (English counts: it is the source)."""
+    if lang_input is None or not is_supported_language(str(getattr(lang_input, "value", lang_input))):
+        return False
+    code, _ = normalize_language(lang_input)
+    return code in ACTIVE_TRANSLATION_LANGUAGE_CODES
 
 
 def get_all_supported_languages() -> list[dict[str, str]]:
@@ -183,7 +216,7 @@ def parse_language(lang_input: Any) -> LanguageCode:
 
 
 def exam_language_code(lang_input: Any) -> str | None:
-    """The exam language ('en', 'hi' or 'mr') for any spelling of it; None for any other language."""
+    """The exam language (an active translation language, e.g. 'en', 'hi', 'mr') for any spelling of it; None otherwise."""
     if lang_input is None:
         return None
     clean = str(getattr(lang_input, "value", lang_input)).strip().lower()

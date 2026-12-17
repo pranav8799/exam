@@ -239,15 +239,15 @@ class Settings(BaseSettings):
     )
     ENABLE_TRANSLATION_PIPELINE: bool = Field(
         default=True,
-        description="Master switch for Translation pipeline and background translation workers. Defaults to True with open_source engine.",
+        description="Master switch for all translation (exam pipeline, on-demand, nightly jobs). Translation always uses the Gemini Developer API (GEMINI_API_KEY).",
     )
-    TRANSLATION_ENGINE: str = Field(
-        default="open_source",
-        description="Translation engine to use: 'open_source' (local offline MarianMT models), 'gemini_api' (Gemini Developer API with GEMINI_API_KEY) or 'google' (Google Cloud Translation API / Vertex AI).",
+    TRANSLATION_LANGUAGES: str = Field(
+        default="en,hi,mr",
+        description="Comma-separated ISO codes content is translated into, e.g. 'en,hi,mr'. 'all' = English + the 22 scheduled Indian languages. English is always included; unknown codes are ignored.",
     )
     GEMINI_TRANSLATION_MODEL: str = Field(
         default="gemini-3.8-flash",
-        description="Gemini Developer API model used when TRANSLATION_ENGINE is 'gemini_api'. Flash-Lite is cheaper but made wrong Marathi option translations in testing.",
+        description="Gemini Developer API model used for all translation. Flash-Lite is cheaper but made wrong Marathi option translations in testing.",
     )
     GEMINI_TRANSLATION_THINKING_LEVEL: Optional[str] = Field(
         default="low",
