@@ -587,6 +587,13 @@ async def stop_pipeline_task(
                     error_log="Pipeline execution stopped by admin request.",
                 )
 
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "EXTRACTION_STOP_REQUESTED", stage="extraction", status=activity.WARNING, exam_id=target_exam_id,
+        actor=current_user,
+        message="Stop requested by an admin" + ("; the running task was cancelled." if stopped else "; no task was running."),
+        details={"task_stopped": bool(stopped)}, session=db,
+    )
     return {
         "status": "STOPPED",
         "exam_id": str(target_exam_id),
@@ -624,6 +631,13 @@ async def restart_pipeline_task(
         )
 
     task_id = f"p1_restart_{uuid.uuid4().hex[:8]}"
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "EXTRACTION_RESTART", stage="extraction", status=activity.INFO, exam=exam, actor=current_user,
+        message="Extraction restarted from the beginning by an admin (questions already saved are updated, not duplicated).",
+        details={"task_id": task_id, "execution_engine": "Celery Worker" if use_celery else "FastAPI BackgroundTasks"},
+        session=db,
+    )
 
     if use_celery:
         celery_res = process_exam_pdf_task.delay(
@@ -679,6 +693,13 @@ async def retry_pipeline_task(
         )
 
     task_id = f"p1_retry_{uuid.uuid4().hex[:8]}"
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "EXTRACTION_RETRY", stage="extraction", status=activity.INFO, exam=exam, actor=current_user,
+        message="Extraction retried by an admin (questions already saved are updated, not duplicated).",
+        details={"task_id": task_id, "execution_engine": "Celery Worker" if use_celery else "FastAPI BackgroundTasks"},
+        session=db,
+    )
 
     if use_celery:
         celery_res = process_exam_pdf_task.delay(

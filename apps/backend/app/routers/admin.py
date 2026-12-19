@@ -1028,6 +1028,11 @@ async def resume_interrupted_pipeline(
                 progress_percent=10.0,
             )
         task_id = f"resume_p1_{uuid.uuid4().hex[:8]}"
+        from app.services import exam_activity_service as activity
+        await activity.record(
+            "EXTRACTION_RESUMED", stage="extraction", status=activity.INFO, exam=exam, actor=current_user,
+            message="Interrupted extraction resumed by an admin.", details={"task_id": task_id}, session=session,
+        )
         if use_celery:
             task_res = process_exam_pdf_task.delay(
                 str(exam_id_int), exam.pdf_path, exam.name, task_id
@@ -1214,6 +1219,14 @@ async def approve_and_publish_exam(
         rejected_count = sum(
             1 for q in unreviewed_qs if q.status == QuestionStatus.REJECTED
         )
+        from app.services import exam_activity_service as activity
+        await activity.record(
+            "PUBLISH_REFUSED", stage="publish", status=activity.WARNING, exam=exam, actor=current_user,
+            message=(f"Publish refused: {len(unreviewed_qs)} question(s) not approved yet "
+                     f"({pending_count} pending review, {rejected_count} rejected)."),
+            details={"not_approved": len(unreviewed_qs), "pending": pending_count, "rejected": rejected_count},
+            session=session,
+        )
         raise HTTPException(
             status_code=400,
             detail=(
@@ -1260,6 +1273,11 @@ async def approve_and_publish_exam(
             )
             session.add(corrupt_run)
             await session.commit()
+            from app.services import exam_activity_service as activity
+            await activity.record(
+                "PUBLISH_REFUSED", stage="publish", status=activity.FAILED, exam_id=exam_id_int, actor=current_user,
+                message=f"Publish refused: {corruption_msg}", details={"reason": corruption_msg}, session=session,
+            )
             raise HTTPException(status_code=422, detail=corruption_msg)
 
         q_opts = opts_by_qid.get(q.id, [])
@@ -1275,6 +1293,11 @@ async def approve_and_publish_exam(
             )
             session.add(corrupt_run)
             await session.commit()
+            from app.services import exam_activity_service as activity
+            await activity.record(
+                "PUBLISH_REFUSED", stage="publish", status=activity.FAILED, exam_id=exam_id_int, actor=current_user,
+                message=f"Publish refused: {corruption_msg}", details={"reason": corruption_msg}, session=session,
+            )
             raise HTTPException(status_code=422, detail=corruption_msg)
 
     # Mark exam status as PUBLISHED and is_active as True directly in database (no S3 file creation)
@@ -1302,6 +1325,13 @@ async def approve_and_publish_exam(
 
     await invalidate_exam_cache(str(exam.id))
     await invalidate_pipeline_status_cache()
+
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "EXAM_PUBLISHED", stage="publish", status=activity.SUCCESS, exam=exam, actor=current_user,
+        message=f"Paper published with {len(questions)} question(s): students can now take it.",
+        details={"questions": len(questions)}, session=session,
+    )
 
     return {
         "status": "APPROVED_AND_PUBLISHED",
@@ -1571,6 +1601,16 @@ async def get_exam_sync_status(
     return res
 
 
+async def _question_status(session: AsyncSession, question_id: int):
+    """The question's status before an edit, for the paper's activity log."""
+    from sqlmodel import select
+    from app.db.models import Question
+    try:
+        return (await session.exec(select(Question.status).where(Question.id == question_id))).first()
+    except Exception:
+        return None
+
+
 @router.post(
     "/questions",
     response_model=QuestionDetailResponse,
@@ -1587,7 +1627,12 @@ async def admin_create_question(
     Automatically sets Question status to PUBLISHED and updates Exam missing question metrics.
     """
     service = QuestionService(session)
-    return await service.create_question(payload=payload)
+    created = await service.create_question(payload=payload)
+    from app.services import exam_activity_service as activity
+    qid = getattr(created, "question_id", None)
+    if qid is not None and str(qid).isdigit():
+        await activity.record_question_change(session, int(qid), None, actor=current_user, created=True)
+    return created
 
 
 @router.put(
@@ -1605,10 +1650,14 @@ async def admin_update_question(
     Admin endpoint to update question details.
     Automatically sets Question status to PUBLISHED and updates Exam missing question metrics.
     """
+    from app.services import exam_activity_service as activity
+    before = await _question_status(session, question_id)
     service = QuestionService(session)
-    return await service.update_question_detail(
+    updated = await service.update_question_detail(
         question_id=question_id, payload=payload
     )
+    await activity.record_question_change(session, question_id, before, actor=current_user)
+    return updated
 
 
 @router.patch(
@@ -1626,10 +1675,14 @@ async def admin_patch_question(
     Admin endpoint to partially update question details.
     Automatically sets Question status to PUBLISHED and updates Exam missing question metrics.
     """
+    from app.services import exam_activity_service as activity
+    before = await _question_status(session, question_id)
     service = QuestionService(session)
-    return await service.update_question_detail(
+    updated = await service.update_question_detail(
         question_id=question_id, payload=payload
     )
+    await activity.record_question_change(session, question_id, before, actor=current_user)
+    return updated
 
 
 @router.post(
@@ -1861,10 +1914,22 @@ async def approve_all_questions(
     Mark all questions for a given exam as PUBLISHED, bypassing LLM/human review.
     This is intended for questions where solution data is already verified.
     """
+    from sqlmodel import func, select
+    from app.db.models import Question, QuestionStatus
+    from app.services import exam_activity_service as activity
+    before = (await session.exec(
+        select(func.count(Question.id)).where(Question.exam_id == exam_id, Question.status != QuestionStatus.PUBLISHED)
+    )).one()
     service = QuestionService(session)
     res = await service.approve_all_questions_for_exam(
         exam_id=exam_id
     )
+    if isinstance(res, dict) and str(res.get("status", "")).upper() == "SUCCESS":
+        await activity.record(
+            "ALL_QUESTIONS_APPROVED", stage="review", status=activity.SUCCESS, exam_id=exam_id, actor=current_user,
+            message=f"All questions approved in one go ({before} were not yet approved).",
+            details={"newly_approved": int(before or 0)}, session=session,
+        )
     return JSONResponse(content=jsonable_encoder(res))
 
 
@@ -1914,6 +1979,11 @@ async def trigger_exam_translation(
         task_id = "background_task"
 
     await invalidate_pipeline_status_cache()
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam=exam, actor=current_user,
+        message="Translation started by an admin.", details={"task_id": task_id, "trigger": "admin"}, session=session,
+    )
     return {
         "status": "QUEUED",
         "exam_id": exam_id,

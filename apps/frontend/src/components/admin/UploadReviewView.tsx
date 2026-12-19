@@ -25,7 +25,9 @@ import {
   ChevronsLeft,
   Filter,
   Trash2,
+  History,
 } from 'lucide-react';
+import { ActivityLogModal, PaperJourneyPanel } from './PaperActivityLog';
 import { useExamUpload } from '../../hooks/useExamUpload';
 import { EXAM_OPTIONS, PAPER_TYPE_OPTIONS, YEAR_OPTIONS, GROUPED_YEAR_OPTIONS } from '../../constants/exam';
 import {
@@ -802,6 +804,7 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
 
   // Slide-out Audit Drawer
   const [selectedExam, setSelectedExam] = useState<ExamPipelineStatusItem | null>(null);
+  const [isActivityLogOpen, setIsActivityLogOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [examToDelete, setExamToDelete] = useState<ExamPipelineStatusItem | null>(null);
@@ -1269,6 +1272,31 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
             >
               <RefreshCw size={14} className={loadingQueue ? 'animate-spin' : ''} color="var(--text-muted)" />
               <span>Refresh</span>
+            </button>
+
+            <button
+              onClick={() => setIsActivityLogOpen(true)}
+              style={{
+                flex: isMobile ? 1 : 'none',
+                justifyContent: 'center',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '9px 14px',
+                fontSize: 13,
+                fontWeight: 500,
+                borderRadius: 'var(--radius)',
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--deep-navy)',
+                border: '1px solid #E2E8F0',
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                whiteSpace: 'nowrap',
+              }}
+              title="When each paper was uploaded, extracted, reviewed, published, vectorised and mapped, and by whom"
+            >
+              <History size={14} color="var(--text-muted)" />
+              <span>Activity log</span>
             </button>
 
             <button
@@ -2495,6 +2523,11 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
 
               <hr style={{ border: 'none', borderTop: '1px solid #E2E8F0', margin: 0 }} />
 
+              {/* Journey to students and every recorded event, with exact times */}
+              <PaperJourneyPanel examId={selectedExam.id} />
+
+              <hr style={{ border: 'none', borderTop: '1px solid #E2E8F0', margin: 0 }} />
+
               {/* Artifact Paths */}
               <div>
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
@@ -2656,6 +2689,8 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
           </div>
         </>
       )}
+
+      {isActivityLogOpen && <ActivityLogModal onClose={() => setIsActivityLogOpen(false)} isMobile={isMobile} />}
 
       {/* Delete Exam Confirmation Modal */}
       {examToDelete && (

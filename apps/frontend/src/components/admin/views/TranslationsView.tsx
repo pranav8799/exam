@@ -187,7 +187,7 @@ export function TranslationsView() {
           whiteSpace: 'nowrap',
         }}
       >
-        Translate missing
+        {exam.missing === 0 ? 'Nothing missing' : 'Translate missing'}
       </button>
     );
   };
@@ -201,6 +201,7 @@ export function TranslationsView() {
           </h2>
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-muted)' }}>
             How much of each paper is in Hindi and Marathi. New papers are translated after upload, and a nightly job fills any gaps.
+            The buttons are enabled only when something is missing.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -227,7 +228,7 @@ export function TranslationsView() {
               opacity: !data || data.totals.missing === 0 || running || starting !== null ? 0.5 : 1,
             }}
           >
-            {starting === 'all' ? 'Starting…' : 'Translate all missing'}
+            {starting === 'all' ? 'Starting…' : data && data.totals.missing === 0 ? 'All translated' : 'Translate all missing'}
           </button>
         </div>
       </div>

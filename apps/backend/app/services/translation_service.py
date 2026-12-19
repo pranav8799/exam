@@ -366,6 +366,20 @@ class QuestionTranslationService:
             await invalidate_exam_cache(str(exam_id))
 
             log.info(f"✅ [TRANSLATION PIPELINE COMPLETE] Exam #{exam_id}: {total_added} translations added across {total_langs} languages.")
+            added_expl = explanation_counts.get("explanations_added", 0) + explanation_counts.get("analyses_added", 0)
+            if total_added or added_expl:  # the nightly job checks every paper: only real work is logged
+                from app.services import exam_activity_service as activity
+                await activity.record(
+                    "TRANSLATION_COMPLETED", stage="translation", status=activity.SUCCESS, exam=exam,
+                    message=(f"Translation finished: {total_added} question/option/passage text(s) and "
+                             f"{added_expl} explanation/analysis text(s) added "
+                             f"({', '.join(iso for iso, _ in langs_to_process if iso != 'en')})."),
+                    details={"translations_added": total_added, "languages": [iso for iso, _ in langs_to_process],
+                             "explanations_added": explanation_counts.get("explanations_added", 0),
+                             "analyses_added": explanation_counts.get("analyses_added", 0),
+                             "questions": len(questions), "task_id": task_id},
+                    session=sess,
+                )
             return {
                 "success": True,
                 "exam_id": exam_id,
@@ -398,6 +412,13 @@ class QuestionTranslationService:
                         )
             except Exception:
                 pass
+            # Written in a session of its own (after the run's status), never in the failed one
+            from app.services import exam_activity_service as activity
+            await activity.record(
+                "TRANSLATION_FAILED", stage="translation", status=activity.FAILED, exam_id=exam_id,
+                message=f"Translation failed: {str(e)[:400]} Saved translations are kept; the nightly job retries the rest.",
+                details={"error": f"{type(e).__name__}: {str(e)[:1500]}", "task_id": task_id},
+            )
             raise e
 
     async def reconcile_all_missing_translations(self) -> Dict[str, Any]:

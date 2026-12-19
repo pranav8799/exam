@@ -274,3 +274,7 @@ __all__.extend(["QuestionSimilarityList", "SimilaritySubjectState", "SearchIndex
 from app.db.models.payment_order import PaymentOrder, PaymentOrderStatus
 
 __all__.extend(["PaymentOrder", "PaymentOrderStatus"])
+
+from app.db.models.exam_activity import ExamActivityLog
+
+__all__.extend(["ExamActivityLog"])
