@@ -701,9 +701,12 @@ async def update_question(
         raise HTTPException(status_code=404, detail=f"Question with ID '{question_id}' not found.")
 
     from app.cache import invalidate_question_cache
+    from app.services import exam_activity_service as activity
+    before = await _status_of(session, qid_int)
     service = QuestionService(session)
     res = await service.update_question_detail(question_id=qid_int, payload=payload)
     await invalidate_question_cache(str(qid_int))
+    await activity.record_question_change(session, qid_int, before, actor=_admin)
     return res
 
 
@@ -724,9 +727,12 @@ async def patch_question(
         raise HTTPException(status_code=404, detail=f"Question with ID '{question_id}' not found.")
 
     from app.cache import invalidate_question_cache
+    from app.services import exam_activity_service as activity
+    before = await _status_of(session, qid_int)
     service = QuestionService(session)
     res = await service.update_question_detail(question_id=qid_int, payload=payload)
     await invalidate_question_cache(str(qid_int))
+    await activity.record_question_change(session, qid_int, before, actor=_admin)
     return res
 
 
@@ -743,10 +749,31 @@ async def delete_question(
         raise HTTPException(status_code=404, detail=f"Question with ID '{question_id}' not found.")
 
     from app.cache import invalidate_question_cache
+    from sqlmodel import select
+    from app.db.models import Question
+    from app.services import exam_activity_service as activity
+    existing = (await session.exec(
+        select(Question.exam_id, Question.question_number_in_paper, Question.status).where(Question.id == qid_int)
+    )).first()
     service = QuestionService(session)
     await service.delete_question(question_id=qid_int)
     await invalidate_question_cache(str(qid_int))
+    if existing is not None and existing[0] is not None:
+        await activity.record_question_change(
+            session, qid_int, existing[2], actor=current_user,
+            deleted_number=existing[1], deleted_exam_id=existing[0],
+        )
     return None
+
+
+async def _status_of(session: AsyncSession, question_id: int):
+    """The question's status before an edit, for the paper's activity log."""
+    from sqlmodel import select
+    from app.db.models import Question
+    try:
+        return (await session.exec(select(Question.status).where(Question.id == question_id))).first()
+    except Exception:
+        return None
 
 
 @router.get("/{question_id}/formatted/yaml", response_class=PlainTextResponse, summary="Export Question to YAML", dependencies=[Depends(require_question_visible)])

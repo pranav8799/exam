@@ -65,8 +65,10 @@ class ExamService:
         paper_mode: Optional[str] = "EXAM_WISE",
         marks_per_question: Optional[float] = None,
         negative_marks_per_question: Optional[float] = None,
+        actor: Any = None,
     ) -> Dict[str, Any]:
         from app.tasks.exam_tasks import process_exam_pdf_task, async_process_exam_pdf
+        from app.services import exam_activity_service as activity
         from app.services.scoring import validate_marking_scheme
 
         settings = get_settings()
@@ -163,6 +165,11 @@ class ExamService:
             )
 
         if existing_matches and resolution == "SKIP":
+            await activity.record(
+                "UPLOAD_SKIPPED", stage="upload", status=activity.INFO, exam=exam, actor=actor,
+                message=f"'{file.filename}' was uploaded again and skipped: this paper already exists, nothing changed.",
+                details={"filename": file.filename, "conflict_resolution": "SKIP"}, session=self.session,
+            )
             return {
                 "status": "SKIPPED",
                 "message": f"Upload skipped. Existing exam '{exam.code}' (ID: {exam.id}) was preserved without modification.",
@@ -172,8 +179,10 @@ class ExamService:
             }
 
         # If OVERWRITE: delete all matching duplicate exams completely from DB and cache before re-ingestion!
+        replaced: list = []
         if resolution == "OVERWRITE" and existing_matches:
             for old_exam in existing_matches:
+                replaced.append((old_exam.id, activity.exam_label(old_exam)))
                 logger.info(
                     f"Conflict resolution OVERWRITE: deleting existing exam ID {old_exam.id} ({old_exam.code}) and all related data before re-ingestion..."
                 )
@@ -219,6 +228,23 @@ class ExamService:
         from app.cache import invalidate_exam_cache, invalidate_pipeline_status_cache
         await invalidate_exam_cache(str(exam.id))
         await invalidate_pipeline_status_cache()
+
+        # Activity log: the old copies an OVERWRITE removed, then the upload itself
+        await activity.record_many(
+            [dict(action="PAPER_REPLACED", stage="delete", status=activity.WARNING, exam_id=old_id, label=old_label,
+                  actor=actor, message=f"Deleted with all its questions: replaced by a new upload of '{file.filename}' "
+                                       f"(new paper #{exam.id}).",
+                  details={"replaced_by_exam_id": exam.id, "filename": file.filename})
+             for old_id, old_label in replaced]
+            + [dict(action="PDF_UPLOADED", stage="upload", status=activity.SUCCESS, exam=exam, actor=actor,
+                    message=f"PDF '{file.filename}' uploaded" + (" (replacing the earlier copy)" if replaced else "") + ".",
+                    details={"filename": file.filename, "paper_mode": paper_mode, "storage_path": persistent_path,
+                             "conflict_resolution": resolution, "is_mixed_bank": is_mixed,
+                             "total_questions": tot_q, "marks_per_question": marks_per_question,
+                             "negative_marks_per_question": negative_marks_per_question,
+                             "replaced_exam_ids": [r[0] for r in replaced]})],
+            session=self.session,
+        )
 
 
         # 5. Determine whether to use Celery Worker or FastAPI BackgroundTasks
@@ -278,6 +304,11 @@ class ExamService:
                 )
             execution_msg = "PDF upload accepted. Question extraction pipeline is now processing in the background."
 
+        await activity.record(
+            "EXTRACTION_QUEUED", stage="extraction", status=activity.INFO, exam=exam, actor=actor,
+            message=f"Question extraction queued on {engine_name}.",
+            details={"execution_engine": engine_name, "task_id": task_id, "run_mode": mode}, session=self.session,
+        )
         return {
             "message": execution_msg,
             "exam_id": str(exam.id),

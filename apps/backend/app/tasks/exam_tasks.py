@@ -22,6 +22,50 @@ from app.core.cleanup import cleanup_file
 logger = setup_logger("TaskRunner")
 
 
+async def _log_extraction_finished(exam_id: Optional[int], started_at: float, engine: str) -> None:
+    """Activity log: how the extraction ended (questions found, missing, flagged for review). Never raises."""
+    from app.services import exam_activity_service as activity
+    if not exam_id:
+        return
+    try:
+        import time
+        from sqlmodel import func
+        from app.db.models import HumanReviewTask, PipelineRun, Question
+        async with managed_async_session() as session:
+            exam = await session.get(Exam, exam_id)
+            extracted = (await session.exec(
+                select(func.count(Question.id)).where(Question.exam_id == exam_id)
+            )).one()
+            flagged = (await session.exec(
+                select(func.count(func.distinct(HumanReviewTask.question_id)))
+                .join(Question, Question.id == HumanReviewTask.question_id)
+                .where(Question.exam_id == exam_id)
+            )).one()
+            run = (await session.exec(
+                select(PipelineRun).where(PipelineRun.exam_id == exam_id,
+                                          PipelineRun.pipeline_type == "DOCUMENT_EXTRACTION")
+            )).first()
+        missing = int(getattr(exam, "missing_questions_count", 0) or 0) if exam else 0
+        missing_numbers = (getattr(exam, "missing_question_numbers_json", None) or []) if exam else []
+        parts = [f"{extracted} question(s) extracted"]
+        if missing:
+            parts.append(f"{missing} missing from the paper")
+        if flagged:
+            parts.append(f"{flagged} flagged for a closer look")
+        await activity.record(
+            "EXTRACTION_COMPLETED", stage="extraction",
+            status=activity.WARNING if (missing or flagged or not extracted) else activity.SUCCESS,
+            exam_id=exam_id, source="system",
+            message="Extraction finished: " + ", ".join(parts) + ". Questions are waiting for review.",
+            details={"extracted": int(extracted or 0), "missing": missing,
+                     "missing_question_numbers": missing_numbers[:100] if isinstance(missing_numbers, list) else None,
+                     "flagged_for_review": int(flagged or 0), "run_status": run.status if run else None,
+                     "duration_seconds": round(time.monotonic() - started_at, 1), "execution_engine": engine},
+        )
+    except Exception as err:
+        logger.warning(f"Could not log the end of extraction for exam {exam_id}: {err}")
+
+
 async def mark_extraction_timed_out(exam_id_str: str, limit_seconds: int) -> None:
     """Records a run stopped by its time limit as FAILED, so the paper doesn't show as running forever."""
     if not str(exam_id_str).isdigit():
@@ -36,6 +80,12 @@ async def mark_extraction_timed_out(exam_id_str: str, limit_seconds: int) -> Non
             progress_percent=0.0,
             error_log=f"Question extraction stopped after {limit_seconds // 60} minutes (time limit). Retry the paper.",
         )
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "EXTRACTION_FAILED", stage="extraction", status=activity.FAILED, exam_id=int(exam_id_str),
+        message=f"Extraction stopped by its time limit ({limit_seconds // 60} minutes). Retry the paper.",
+        details={"reason": "TIMED_OUT", "limit_seconds": limit_seconds},
+    )
 
 
 @celery_app.task(
@@ -85,9 +135,12 @@ async def async_process_exam_pdf(
     execution_engine: str = "FastAPI BackgroundTasks",
 ):
     """Core async runner for PDF extraction pipeline with full logging and automated temp file cleanup."""
+    import time
+    from app.services import exam_activity_service as activity
     t_id = task_id or str(uuid.uuid4())
     exam_id_str = exam_id_str or str(uuid.uuid4())
     log = TaskLoggerAdapter(logger, task_id=t_id)
+    started_at = time.monotonic()
 
     pdf_file = Path(pdf_path).resolve()
     settings = get_settings()
@@ -201,6 +254,12 @@ async def async_process_exam_pdf(
         # A worker has picked the paper up: the upload screen moves it from Queued to Reading PDF
         from app.pipeline.progress import mark_extraction_started
         await mark_extraction_started(exam_id)
+        await activity.record(
+            "EXTRACTION_STARTED", stage="extraction", status=activity.STARTED, exam_id=exam_id,
+            message=f"Extraction started: reading {total_pages} page(s) on {execution_engine}.",
+            details={"total_pages": total_pages, "execution_engine": execution_engine, "task_id": t_id,
+                     "pdf": pdf_file.name},
+        )
 
         log.info(
             f"Invoking LangGraph pipeline across {total_pages} pages with max_concurrency=2..."
@@ -226,6 +285,7 @@ async def async_process_exam_pdf(
             from app.services.pipeline_management_service import PipelineManagementService
             pm = PipelineManagementService(session)
             await pm.on_pipeline_1_completed(exam_id)
+        await _log_extraction_finished(exam_id, started_at, execution_engine)
 
         # Trigger background question translation pipeline (English, Hindi, Marathi only) if enabled
         if settings.ENABLE_TRANSLATION_PIPELINE:
@@ -236,6 +296,11 @@ async def async_process_exam_pdf(
                 
                 target_langs = list(ACTIVE_TRANSLATION_LANGUAGE_CODES)
 
+                await activity.record(
+                    "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam_id=exam_id,
+                    message=f"Translation into {', '.join(target_langs)} started automatically after extraction.",
+                    details={"languages": target_langs, "trigger": "after_extraction"},
+                )
                 if has_active_celery_workers():
                     translate_exam_questions_task.delay(str(exam_id), target_languages=target_langs)
                     log.info(f"🌐 Dispatched background translation task to Celery worker for Exam #{exam_id}.")
@@ -283,6 +348,11 @@ async def async_process_exam_pdf(
                 )
         except Exception as db_err:
             log.error(f"Failed to update stopped status in DB: {db_err}")
+        if str(exam_id_str).isdigit():
+            await activity.record(
+                "EXTRACTION_STOPPED", stage="extraction", status=activity.WARNING, exam_id=int(exam_id_str),
+                message="Extraction was stopped before it finished.", details={"task_id": t_id},
+            )
         raise
 
     except Exception as exc:
@@ -304,6 +374,13 @@ async def async_process_exam_pdf(
                 )
         except Exception:
             pass
+        if str(exam_id_str).isdigit():
+            await activity.record(
+                "EXTRACTION_FAILED", stage="extraction", status=activity.FAILED, exam_id=int(exam_id_str),
+                message=f"Extraction failed: {str(exc)[:500]}",
+                details={"error": f"{type(exc).__name__}: {str(exc)[:1500]}", "task_id": t_id,
+                         "execution_engine": execution_engine},
+            )
         raise
     finally:
         # End-of-pipeline cleanup: remove task-specific temporary processing cache and in-memory bytes

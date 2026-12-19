@@ -324,6 +324,8 @@ class SearchIndexRunner:
         from app.services.vector.rate_limiter import TokenRateLimiter
         self.limiter = TokenRateLimiter(get_settings().JINA_RERANK_TOKENS_PER_MINUTE,
                                         max_concurrent=get_settings().JINA_RUN_MAX_CONCURRENT_REQUESTS)
+        # Question ids each active run embedded / listed, for the papers' activity log
+        self._touched: Dict[int, Dict[str, set]] = {}
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -391,7 +393,19 @@ class SearchIndexRunner:
             return run
 
     async def execute(self, run_id: int, on_progress: Optional[ProgressCallback] = None) -> SearchIndexRun:
-        """Run all phases for an existing run. Never raises: the outcome is stored on the run."""
+        """Run all phases for an existing run. Never raises: the outcome is stored on the run.
+
+        Afterwards each paper whose questions the run embedded or listed gets an entry in its activity log."""
+        self._touched[run_id] = {"embedded": set(), "listed": set()}
+        try:
+            run = await self._execute(run_id, on_progress=on_progress)
+        finally:
+            touched = self._touched.pop(run_id, None) or {}
+        from app.services.exam_activity_service import record_search_index_run
+        await record_search_index_run(self.session_factory, run, touched.get("embedded", ()), touched.get("listed", ()))
+        return run
+
+    async def _execute(self, run_id: int, on_progress: Optional[ProgressCallback] = None) -> SearchIndexRun:
         async with self.session_factory() as session:
             run = await session.get(SearchIndexRun, run_id)
             run.status, run.started_at, run.heartbeat_at = STATUS_RUNNING, _now(), _now()
@@ -474,6 +488,7 @@ class SearchIndexRunner:
             embedder.last_failure = None
             batch_stats: Dict[str, int] = {}
             await process_batch(batch, embedder, stats=batch_stats)
+            self._touched.get(run_id, {}).setdefault("embedded", set()).update(c["question_id"] for c in batch)
             for k, v in batch_stats.items():
                 stats[k] = stats.get(k, 0) + v
             stats["processed"] += len(batch)
@@ -575,6 +590,7 @@ class SearchIndexRunner:
                     ))
                     await session.commit()
                 stats["lists_computed"] += 1
+                self._touched.get(run_id, {}).setdefault("listed", set()).add(qid)
 
             # Chunks keep the heartbeat and progress fresh; a provider error cancels the rest of the chunk
             for start in range(0, len(todo), PROGRESS_EVERY_LISTS):

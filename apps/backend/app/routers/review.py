@@ -167,6 +167,10 @@ async def approve_question(
         raise HTTPException(status_code=404, detail="Question not found.")
 
     from app.cache import invalidate_question_cache, invalidate_exam_cache
+    from app.services import exam_activity_service as activity
+    from sqlmodel import select as _select
+    from app.db.models import Question as _Question
+    before = (await session.exec(_select(_Question.status).where(_Question.id == qid))).first()
     service = HumanReviewService(session)
     try:
         options_dicts = (
@@ -186,11 +190,13 @@ async def approve_question(
         await invalidate_question_cache(str(qid), str(question.exam_id) if question.exam_id else None)
         if question.exam_id:
             await invalidate_exam_cache(str(question.exam_id))
-        return {
+        response = {
             "message": f"Question {question.question_number_in_paper} approved and published.",
             "question_id": str(question.id),
             "status": question.status.value,
         }
+        await activity.record_question_change(session, qid, before, actor=current_user)
+        return response
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -244,6 +250,9 @@ async def reject_question(
         raise HTTPException(status_code=404, detail="Question not found.")
 
     from app.cache import invalidate_question_cache
+    from sqlmodel import select as _select
+    from app.db.models import Question as _Question
+    before = (await session.exec(_select(_Question.status).where(_Question.id == qid))).first()
     service = HumanReviewService(session)
     try:
         q = await service.reject_question(
@@ -256,11 +265,16 @@ async def reject_question(
         await invalidate_question_cache(str(qid), str(q.exam_id) if q.exam_id else None)
         if q.exam_id:
             await invalidate_exam_cache(str(q.exam_id))
-        return {
+        response = {
             "message": f"Question #{q.question_number_in_paper} rejected.",
             "question_id": str(q.id),
             "status": q.status.value,
         }
+        from app.services import exam_activity_service as activity
+        await activity.record_question_change(
+            session, qid, before, actor=current_user, reason=req.rejection_reason,
+        )
+        return response
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

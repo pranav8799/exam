@@ -98,6 +98,7 @@ async def upload_exam_pdf(
         paper_mode=paper_mode,
         marks_per_question=marks_per_question,
         negative_marks_per_question=negative_marks_per_question,
+        actor=_admin,
     )
 
 
@@ -712,10 +713,23 @@ async def delete_exam_endpoint(
     Admin/Super Admin only.
     """
     from fastapi import HTTPException
+    from app.db.models import Exam
+    from app.services import exam_activity_service as activity
     service = ExamService(session)
+    try:
+        existing = await session.get(Exam, int(exam_id))
+    except (TypeError, ValueError):
+        existing = None
+    label = activity.exam_label(existing)
+    question_count = getattr(existing, "extracted_questions_count", None)
     success = await service.delete_exam(exam_id)
     if not success:
         raise HTTPException(status_code=404, detail=f"Exam with ID {exam_id} not found.")
+    await activity.record(
+        "EXAM_DELETED", stage="delete", status=activity.WARNING, exam_id=int(exam_id), label=label,
+        actor=current_user, message="Paper deleted with all its questions, answers and pipeline history.",
+        details={"extracted_questions": question_count}, session=session,
+    )
     return {
         "success": True,
         "status": "SUCCESS",

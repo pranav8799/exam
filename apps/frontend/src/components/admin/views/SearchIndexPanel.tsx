@@ -195,6 +195,15 @@ function StartButton({
   );
 }
 
+/** Under a disabled start button: there is no backlog, so nothing needs to run. */
+function NothingPending({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '8px 0 0 0', fontSize: 12.5, color: '#3A8B53', fontWeight: 600 }}>
+      <CheckCircle2 size={14} aria-hidden="true" /> {children}
+    </p>
+  );
+}
+
 function RunProgress({ run }: { run: IndexRun }) {
   const emb = run.progress.embeddings;
   const lists = run.progress.similar_lists;
@@ -491,6 +500,9 @@ export function SearchIndexPanel() {
   };
 
   const busyLabel = (kind: RunKind, idle: string) => (active ? 'Run in progress' : starting === kind ? 'Starting…' : idle);
+  // Buttons are enabled only when there is pending work: an enabled button means a backlog is waiting
+  const vectorsPending = !!vectors && !vectors.up_to_date;
+  const listsPending = !!lists && !lists.up_to_date;
 
   return (
     <section aria-labelledby="search-index-title" style={{ marginTop: 32, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -567,8 +579,8 @@ export function SearchIndexPanel() {
               </span>
             </h4>
             <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-              Embeddings of each question and its solution (Gemini), plus the keyword-search statistics. Runs automatically after a PDF
-              upload; only new or changed texts are embedded.
+              Embeddings of each question and its solution (Gemini), plus the keyword-search statistics. Uploads don’t start this: run it
+              after new papers are uploaded or questions are edited. Only new or changed texts are embedded.
             </p>
             <div style={statGrid}>
               <Stat label="Question embeddings to make" value={fmt(vectors.pending.question_embeddings)} tone={vectors.pending.question_embeddings ? 'warn' : undefined} />
@@ -579,11 +591,14 @@ export function SearchIndexPanel() {
             {!status.gemini_key_configured && <Notice>GEMINI_API_KEY is not set in the backend .env, so vectors cannot be built.</Notice>}
             <div>
               <StartButton
-                label={busyLabel('vectors', vectors.up_to_date ? 'Refresh BM25 statistics' : 'Build vectors')}
+                label={busyLabel('vectors', vectorsPending ? 'Build vectors' : 'Nothing to build')}
                 onClick={startVectors}
-                disabled={!!active || !!starting}
+                disabled={!!active || !!starting || !vectorsPending || !status.gemini_key_configured}
                 busy={starting === 'vectors'}
               />
+              {!vectorsPending && !active && (
+                <NothingPending>No pending work: every question and solution already has its vectors.</NothingPending>
+              )}
             </div>
           </div>
 
@@ -623,11 +638,17 @@ export function SearchIndexPanel() {
             )}
             <div>
               <StartButton
-                label={busyLabel('similar_lists', lists.up_to_date ? 'Rebuild anyway' : 'Build similar lists')}
+                label={busyLabel('similar_lists', listsPending ? 'Build similar lists' : 'Nothing to build')}
                 onClick={startLists}
-                disabled={!!active || !!starting}
+                disabled={!!active || !!starting || !listsPending}
                 busy={starting === 'similar_lists'}
               />
+              {!listsPending && !active && (
+                <NothingPending>
+                  No pending work: every published question’s similar list is up to date
+                  {useReranker ? ' (reranked)' : ' (without reranker)'}.
+                </NothingPending>
+              )}
             </div>
           </div>
 

@@ -54,7 +54,7 @@ async def translate_exam_now(
     exam_id: int,
     background_tasks: BackgroundTasks,
     force: bool = False,
-    _admin: User = Depends(admin_only),
+    admin: User = Depends(admin_only),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Translates the exam's missing questions, options, passages, explanations and analyses (Hindi, Marathi)."""
@@ -74,6 +74,12 @@ async def translate_exam_now(
     except Exception as err:
         logger.warning(f"Celery dispatch failed ({err}); translating exam {exam_id} in the background")
         background_tasks.add_task(_translate_exam, exam_id, force)
+    from app.services import exam_activity_service as activity
+    await activity.record(
+        "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam=exam, actor=admin,
+        message="Translation of the missing texts started by an admin" + (" (forced re-translation)." if force else "."),
+        details={"trigger": "admin", "force": force}, session=session,
+    )
     return {"status": "QUEUED", "exam_id": exam_id, "force": force}
 
 

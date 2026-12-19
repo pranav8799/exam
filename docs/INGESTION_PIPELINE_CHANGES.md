@@ -6,6 +6,46 @@ Branch: `feature/ingestion-pipeline`. Newest change first.
 
 ---
 
+## Change 3 — Paper activity log, journey view, "nothing pending" buttons (2026-12-20)
+
+**What:** every step a paper goes through is recorded in a new append-only table `exam_activity_logs`
+(migration `086_exam_activity_logs`, also created on API startup): upload, skipped/overwritten uploads,
+extraction queued/started/completed/failed/stopped/resumed, translation queued/completed/failed, each question
+approved/rejected/edited/added/deleted, approve-all, publish and refused publish, and, per paper, the vectors and
+similar-list runs that touched its questions. Each row has the exact time (UTC), the person (or "system" /
+"script") and details. Rows outlive the paper (`exam_id` has no foreign key; `exam_label` keeps the name).
+
+**Where it shows:** Upload & Exam Pipeline → a paper's drawer (*Journey to students*: step-by-step state with
+what's left, plus the paper's log) and the **Activity log** button (every paper, filters, paging).
+API: `GET /admin/exam-activity`, `GET /admin/exam-activity/exams/{exam_id}`.
+
+**Buttons:** Similar Questions → *Build vectors* / *Build similar lists* are disabled with "Nothing to build — no
+pending work" when the plan is up to date (they used to stay enabled as "Refresh BM25 statistics" /
+"Rebuild anyway"). Translations buttons read "Nothing missing" / "All translated" when disabled. The vectors
+text no longer says it runs after an upload (it hasn't since Change 2).
+
+**Code:** `app/db/models/exam_activity.py`, `app/db/exam_activity_schema.py`, `app/services/exam_activity_service.py`,
+`app/routers/exam_activity.py`; hooks in `exam_service.handle_pdf_upload` (new optional `actor`),
+`tasks/exam_tasks.async_process_exam_pdf`, `routers/{exams,admin,review,questions,pipeline,translations}.py`,
+`services/translation_service.translate_exam`, `services/vector/search_index.SearchIndexRunner.execute`
+(the phases record which question ids they embedded/listed). Logging runs after the action's own commit, in a
+session of its own, and never raises. Frontend: `components/admin/PaperActivityLog.tsx`,
+`services/examActivityService.ts`, `UploadReviewView.tsx`, `SearchIndexPanel.tsx`, `TranslationsView.tsx`.
+
+**Impact analysis (GitNexus):** HIGH for `async_process_exam_pdf`, `translate_exam`, `_phase_embeddings`,
+`_phase_similar_lists` (central paths). Changes are additive only: no return value, status or control flow changed.
+
+**Not logged:** the two older upload endpoints the admin UI doesn't use (`/pipeline/upload-question-paper`,
+`/admin/upload-question-paper`).
+
+**Tests:** `tests/test_exam_activity_log.py` (6, new). The touched areas' suites pass (100); the one failure,
+`test_exam_deletion_and_overwrite.py::test_delete_exam_endpoint` (401: the test sends no login), fails the same
+way without this change.
+
+Admin how-to: [ADMIN_PAPER_PIPELINE_GUIDE.md](ADMIN_PAPER_PIPELINE_GUIDE.md).
+
+---
+
 ## Change 2 — Upload no longer starts AI tagging or embeddings (2026-11-24)
 
 ### 2.1 Decision

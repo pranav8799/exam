@@ -211,6 +211,9 @@ async def async_init_db():
                         text("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(20) DEFAULT 'en';")
                     )
                     logger.info("Added preferred_language column to users table in SQLite.")
+                # Tables added after this database was created (create_all skips existing ones)
+                from app.db.models.exam_activity import ExamActivityLog
+                await conn.run_sync(lambda sync_conn: ExamActivityLog.__table__.create(sync_conn, checkfirst=True))
         elif engine.url.drivername.startswith("postgresql"):
             try:
                 await conn.execute(
@@ -298,6 +301,15 @@ async def async_init_db():
             except Exception as e:
                 # Warning: without these columns every current-affairs query fails
                 logger.warning(f"Could not add the current-affairs PDF import columns: {e}")
+
+            # Paper activity log (Upload & Exam Pipeline); also migration 086
+            try:
+                from app.db.exam_activity_schema import EXAM_ACTIVITY_LOG_SQL
+                async with conn.begin_nested():
+                    for stmt in EXAM_ACTIVITY_LOG_SQL:
+                        await conn.execute(text(stmt))
+            except Exception as e:
+                logger.warning(f"Could not create exam_activity_logs (paper activity log will be empty): {e}")
 
             # Ensure PostgreSQL ENUM types for challenges exist
             try:
