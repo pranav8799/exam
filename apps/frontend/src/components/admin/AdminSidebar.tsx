@@ -19,6 +19,7 @@ import {
   Languages,
   MessageSquareWarning,
   Layers,
+  ScrollText,
 } from 'lucide-react';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { canAccessView } from '../../constants/adminAccess';
@@ -97,6 +98,7 @@ export function AdminSidebar({
     { icon: BarChart2, label: 'Reports & Analytics', id: 'analytics' },
     { icon: Palette, label: 'Theme', id: 'theme' },
     { icon: Layers, label: 'Similar Questions', id: 'similar-questions' },
+    { icon: ScrollText, label: 'Logs', id: 'logs' },
   ];
 
 const prefetchedAdmin = new Set<string>();
@@ -155,6 +157,9 @@ function prefetchAdminView(viewId: string) {
       break;
     case 'similar-questions':
       import('./views/SimilarQuestionsSettingsView');
+      break;
+    case 'logs':
+      import('./views/LogsView');
       break;
   }
 }

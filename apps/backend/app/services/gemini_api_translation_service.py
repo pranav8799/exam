@@ -1,7 +1,7 @@
 """Translation through the Gemini Developer API (generativelanguage.googleapis.com, GEMINI_API_KEY).
 
-The only translator of the platform: exam pipeline, on-demand translation, the nightly jobs and
-explanations all go through it. It needs only the API key the embeddings already use: no Vertex AI,
+The only translator of the platform. It runs only when an admin starts a translation run
+(Admin -> Translations): nothing translates on upload, on a student request or on a schedule. It needs only the API key the embeddings already use: no Vertex AI,
 no GCP project or service-account file.
 
 Texts go to the model in chunks; each request asks for a JSON array with one translation per input,
@@ -11,12 +11,17 @@ sentinel tokens it must keep.
 A text the model could not translate (request kept failing, wrong number of items back, a sentinel
 token lost) comes back as the original English, and is listed in `failed_texts` so callers can skip
 saving it: the next run translates it again instead of it being stored as "translated" English.
+
+Errors that no retry can fix (out of credit / billing, invalid key, no permission) raise
+TranslationAborted at once and stop every request still running, so a run never keeps calling the
+API after the money runs out. A run can also pass `should_stop`, checked before each request, to stop
+on the admin's Stop button or when its spending cap is reached.
 """
 import asyncio
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 import httpx
 
@@ -31,6 +36,36 @@ API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 # A text with no letters left after masking (a number, a year, a formula) needs no translation
 _HAS_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
+class TranslationAborted(Exception):
+    """A translation that must stop now: retrying cannot help, or the run was told to stop.
+
+    code: out_of_credit | auth | stopped | budget
+    """
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def classify_fatal(status_code: int, body: str) -> Optional[str]:
+    """The TranslationAborted code for a response no retry can fix, else None."""
+    text = (body or "").lower()
+    if status_code == 402:
+        return "out_of_credit"
+    if status_code in (400, 403, 429) and any(word in text for word in ("billing", "prepay", "credit")):
+        return "out_of_credit"
+    if status_code in (401, 403) or (status_code == 400 and "api key not valid" in text):
+        return "auth"
+    return None
+
+
+FATAL_MESSAGES = {
+    "out_of_credit": "Gemini says the account is out of credit (billing). Add credit in Google AI Studio, then start the run again.",
+    "auth": "Gemini rejected the API key or its permissions (GEMINI_API_KEY). Fix the key, then start the run again.",
+}
 
 
 def _needs_translation(masked: str) -> bool:
@@ -67,6 +102,7 @@ class GeminiApiTranslationService:
         concurrency: int = 6,
         max_retries: int = 4,
         timeout_seconds: float = 120.0,
+        should_stop: Optional[Callable[[], Awaitable[Optional[Tuple[str, str]]]]] = None,
     ):
         settings = get_settings()
         self.api_key = api_key or settings.GEMINI_API_KEY
@@ -81,6 +117,16 @@ class GeminiApiTranslationService:
         # English texts whose translation failed in the last translate_batch call; callers skip saving
         # these so a later run retries them
         self.failed_texts: Set[str] = set()
+        # Checked before every request: returns (code, message) to stop the run, else None
+        self.should_stop = should_stop
+        # Set once a request hits a fatal error, so the other requests of the batch stop too
+        self.aborted: Optional[TranslationAborted] = None
+        # What this translator has spent so far (successful requests), for run budgets and summaries
+        self.spent_usd: float = 0.0
+        self.requests_ok = 0
+        self.requests_failed = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
         if not self.api_key:
             logger.warning("GEMINI_API_KEY is not set; Gemini translations will fail until it is configured.")
 
@@ -130,7 +176,12 @@ class GeminiApiTranslationService:
                 async with sem:
                     return await self._translate_chunk(client, chunk, info.name, info.native_name)
 
-            for pairs in await asyncio.gather(*(run(c) for c in chunks)):
+            gathered = await asyncio.gather(*(run(c) for c in chunks), return_exceptions=True)
+            if self.aborted is not None:
+                raise self.aborted
+            for pairs in gathered:
+                if isinstance(pairs, BaseException):
+                    raise pairs
                 for i, translated in pairs:
                     if translated is None:
                         failed_count += 1
@@ -196,6 +247,7 @@ class GeminiApiTranslationService:
         if self.thinking_level:
             body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": self.thinking_level}
         for attempt in range(1, self.max_retries + 1):
+            await self._check_stop()
             started = time.monotonic()
             error: Optional[str] = None
             try:
@@ -225,7 +277,13 @@ class GeminiApiTranslationService:
                     self.thinking_level = None
                     del gen["thinkingConfig"]
                     continue
-                if resp.status_code in (400, 401, 403, 404):
+                fatal = classify_fatal(resp.status_code, resp.text)
+                if fatal:
+                    logger.error(f"Gemini translation stopped: {FATAL_MESSAGES[fatal]} ({error})")
+                    if self.aborted is None:
+                        self.aborted = TranslationAborted(fatal, FATAL_MESSAGES[fatal])
+                    raise self.aborted
+                if resp.status_code in (400, 404):
                     logger.error(f"Gemini translation request rejected ({error}); not retrying.")
                     return None
 
@@ -236,6 +294,15 @@ class GeminiApiTranslationService:
             if attempt < self.max_retries:
                 await asyncio.sleep(backoff)
         return None
+
+    async def _check_stop(self) -> None:
+        if self.aborted is not None:
+            raise self.aborted
+        if self.should_stop is not None:
+            reason = await self.should_stop()
+            if reason:
+                self.aborted = TranslationAborted(reason[0], reason[1])
+                raise self.aborted
 
     async def _record_usage(
         self, usage: Dict[str, Any], started: float, status: str, error: Optional[str], lang_name: str
@@ -262,7 +329,12 @@ class GeminiApiTranslationService:
         }
         if status == "ok":
             cost_usd = compute_cost_usd(self.model, **tokens)
+            self.spent_usd += cost_usd
+            self.requests_ok += 1
+            self.input_tokens += tokens["input_tokens"]
+            self.output_tokens += tokens["output_tokens"] + tokens["thinking_tokens"]
             fields.update(tokens, cost_usd=round(cost_usd, 6), cost_inr=round(cost_usd * get_settings().LLM_USD_TO_INR, 4))
         else:
+            self.requests_failed += 1
             fields["error"] = (error or "")[:500]
         await record_usage_event(**fields)

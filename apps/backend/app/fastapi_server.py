@@ -50,6 +50,7 @@ from app.routers.challenges import router as challenges_router
 from app.routers.site_settings import router as site_settings_router
 from app.routers.search_index import router as search_index_router
 from app.routers.exam_activity import router as exam_activity_router
+from app.routers.logs import router as logs_router
 from app.routers.admin_plans import router as admin_plans_router
 from app.routers.admin_discounts import admin_router as admin_discounts_router, public_router as discounts_public_router
 from app.routers.admin_grants import router as admin_grants_router
@@ -65,6 +66,13 @@ async def lifespan(app: FastAPI):
     assert_production_secrets(settings)
     await async_init_db()
     await warm_connection_pool()
+
+    # Central log (Admin -> Logs): warnings, errors and key events of this service go to app_logs
+    try:
+        from app.services.app_log_service import install as install_central_log
+        install_central_log()
+    except Exception as err:
+        logger.warning(f"Central log not started: {err}")
 
     # Detect and mark interrupted pipeline runs on server startup
     try:
@@ -292,6 +300,7 @@ app.include_router(challenges_router, prefix=settings.API_V1_STR)
 app.include_router(site_settings_router, prefix=settings.API_V1_STR)
 app.include_router(search_index_router, prefix=settings.API_V1_STR)
 app.include_router(exam_activity_router, prefix=settings.API_V1_STR)
+app.include_router(logs_router, prefix=settings.API_V1_STR)
 # Premium plan, discounts & manual grants
 app.include_router(admin_plans_router, prefix=settings.API_V1_STR)
 app.include_router(admin_discounts_router, prefix=settings.API_V1_STR)

@@ -573,6 +573,7 @@ ADMIN_SECTION_PERMISSIONS = {
     "admin.notifications": "Notifications",
     "admin.milestones": "Milestones",
     "admin.translations": "Translations",
+    "admin.logs": "Logs",
     "admin.testimonials": "Testimonial Approvals",
     "admin.analytics": "Reports & Analytics",
     "admin.theme": "Theme",

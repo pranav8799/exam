@@ -28,6 +28,7 @@ const TestimonialsView = lazy(() => import('../components/admin/views/Testimonia
 const ExamSyllabusPanel = lazy(() => import('../components/admin/syllabus/ExamSyllabusPanel').then(m => ({ default: m.ExamSyllabusPanel })));
 const ThemeSettingsView = lazy(() => import('../components/admin/views/ThemeSettingsView').then(m => ({ default: m.ThemeSettingsView })));
 const SimilarQuestionsSettingsView = lazy(() => import('../components/admin/views/SimilarQuestionsSettingsView').then(m => ({ default: m.SimilarQuestionsSettingsView })));
+const LogsView = lazy(() => import('../components/admin/views/LogsView').then(m => ({ default: m.LogsView })));
 
 function NoAccessView({ onHome }: { onHome: () => void }) {
   return (
@@ -186,6 +187,8 @@ export function AdminPage() {
         return <ThemeSettingsView />;
       case 'similar-questions':
         return <SimilarQuestionsSettingsView />;
+      case 'logs':
+        return <LogsView />;
       default:
         return <AdminOverviewView onNavigate={handleNavigate} permissions={permissions} />;
     }

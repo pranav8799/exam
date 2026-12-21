@@ -311,6 +311,15 @@ async def async_init_db():
             except Exception as e:
                 logger.warning(f"Could not create exam_activity_logs (paper activity log will be empty): {e}")
 
+            # Translation runs and the central log (Admin -> Translations / Logs); also migration 087
+            try:
+                from app.db.ops_schema import OPS_TABLES_SQL
+                async with conn.begin_nested():
+                    for stmt in OPS_TABLES_SQL:
+                        await conn.execute(text(stmt))
+            except Exception as e:
+                logger.warning(f"Could not create translation_runs / app_logs: {e}")
+
             # Ensure PostgreSQL ENUM types for challenges exist
             try:
                 await conn.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'difficultylevel') THEN CREATE TYPE difficultylevel AS ENUM ('EASY', 'MEDIUM', 'HARD'); END IF; END $$;"))

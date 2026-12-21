@@ -20,6 +20,7 @@ export const VIEW_PERMISSION: Record<string, string | null> = {
   analytics: 'admin.analytics',
   theme: 'admin.theme',
   'similar-questions': 'admin.similar_questions',
+  logs: 'admin.logs',
 };
 
 /**

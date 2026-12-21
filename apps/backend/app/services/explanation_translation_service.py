@@ -9,8 +9,9 @@ explanations for the exam languages so a Hindi or Marathi session can show them.
   filled in where the language's option row has none.
 - A translation that comes back unchanged means the translator failed. Nothing is saved for it,
   so the English fallback keeps working and the next run retries it.
-- Runs after a paper's questions are translated (QuestionTranslationService.translate_exam) and in
-  the nightly translation job, which backfills everything else.
+- Runs only inside a translation run an admin starts (Admin -> Translations), after each paper's
+  questions are translated (QuestionTranslationService.translate_exam).
+- A question deleted while the run is going is skipped, never allowed to abort the run.
 """
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -21,6 +22,7 @@ from app.config.logger import setup_logger
 from app.core.languages import ACTIVE_TRANSLATION_LANGUAGE_CODES, normalize_language
 from app.db.models import LanguageCode, OptionTranslation, QuestionOption
 from app.db.models.explanation import QuestionExplanation
+from app.services.gemini_api_translation_service import TranslationAborted
 
 logger = setup_logger("ExplanationTranslation")
 
@@ -94,7 +96,7 @@ async def translate_explanations(
     if totals["explanations_added"] or totals["analyses_added"] or totals["failed"]:
         logger.info(
             f"🌐 Explanations translated: {totals['explanations_added']} explanations, "
-            f"{totals['analyses_added']} option analyses, {totals['failed']} failed (retried next run)."
+            f"{totals['analyses_added']} option analyses, {totals['failed']} failed (left for the next run)."
         )
     return totals
 
@@ -164,6 +166,8 @@ async def _translate_chunk(
         unique = list(dict.fromkeys(texts))
         try:
             translated = await translator.translate_batch(unique, target_language=iso, source_language="en")
+        except TranslationAborted:
+            raise
         except Exception as err:
             logger.warning(f"Explanation translation into {enum} failed: {err}")
             counts["failed"] += len(missing) + len(pending_analyses)
@@ -198,6 +202,17 @@ async def _translate_chunk(
                 key_takeaways_json=[keep(item) for item in (e.key_takeaways_json or [])],
             ))
             touched.add(e.question_id)
+        if new_rows:
+            # A question deleted while this chunk was translating would fail the insert (foreign key)
+            # and abort the whole run: keep only questions that still exist
+            from app.db.models import Question
+            alive = set((await session.exec(
+                select(Question.id).where(col(Question.id).in_([r.question_id for r in new_rows]))
+            )).all())
+            skipped = len(new_rows) - sum(1 for r in new_rows if r.question_id in alive)
+            if skipped:
+                logger.warning(f"Skipped {skipped} explanation(s) of question(s) deleted during the run.")
+            new_rows = [r for r in new_rows if r.question_id in alive]
         if new_rows:
             # A row saved meanwhile (e.g. by a reviewer) wins: never overwritten
             await bulk_insert_on_conflict_do_nothing(session, QuestionExplanation, new_rows, ["question_id", "language"])

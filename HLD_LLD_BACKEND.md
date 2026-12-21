@@ -137,8 +137,8 @@ The system is designed following a **Clean / Layered Architecture** with strict 
 |  PIPELINE (LangGraph) |     |  - MatrixOrchestrator (12 models) |     |  Celery App + Beat    |
 |  - DoclingOcrExtractor|     |  - PostSubmissionPipeline (2-ph)  |     |  - process_exam_pdf   |
 |  - RapidOCR Engine    |     |  - CumulativeAnalyticsAggregator  |     |  - sync_exam_s3       |
-|  - RegexQuestionParser|     |  - ReportAISynthesizer (LLM/Rule) |     |  - translate_exam     |
-|  - BatchRegistrar     |     |  - FSRSEngine & Decay Modeler     |     |  - midnight_reconcile |
+|  - RegexQuestionParser|     |  - ReportAISynthesizer (LLM/Rule) |     |  - translation_run    |
+|  - BatchRegistrar     |     |  - FSRSEngine & Decay Modeler     |     |    (admin-started)    |
 +-----------------------+     +-----------------------------------+     +-----------------------+
         │                                       │                                       │
         ▼                                       ▼                                       ▼
@@ -438,11 +438,12 @@ To eliminate this latency during live exam attempts and API bursts:
 ### 6.3 Background Processing Dual-Engine Strategy
 
 Background execution uses an adaptive fallback mechanism:
-- **Celery Worker Mode (Distributed):** When active Celery workers are listening on Redis (`has_active_celery_workers() == True`), long-running tasks (`process_exam_pdf_task`, `sync_exam_s3_task`, `translate_exam_questions_task`) are dispatched to the Redis queue.
+- **Celery Worker Mode (Distributed):** When active Celery workers are listening on Redis (`has_active_celery_workers() == True`), long-running tasks (`process_exam_pdf_task`, `sync_exam_s3_task`, `translation_run_task`) are dispatched to the Redis queue.
 - **FastAPI BackgroundTasks Mode (Embedded Fallback):** If Celery workers are stopped or Redis is in maintenance mode, the system automatically falls back to FastAPI in-process `BackgroundTasks`. The identical coroutine (`async_process_exam_pdf`, `async_sync_exam_s3`) executes within an async task, ensuring pipeline jobs never drop silently.
-- **Celery Beat & Daily Midnight Scheduler:**
-  - Celery Beat schedule runs `reconcile_missing_translations_task` daily at midnight UTC (`crontab(hour=0, minute=0)`).
-  - In addition, `daily_scheduler_service.py` runs an internal asyncio background timer loop (`_daily_midnight_scheduler_loop`) started on FastAPI lifespan boot, guaranteeing midnight email dispatch and translation reconciliation even in single-container environments without Celery Beat.
+- **Daily Midnight Scheduler:**
+  - `daily_scheduler_service.py` runs an internal asyncio background timer loop (`_daily_midnight_scheduler_loop`) started on FastAPI lifespan boot: daily digests, leaderboard snapshots and subscription expiry. It does **not** translate anything (the nightly translation job was removed on 21 Dec 2026).
+- **Translation runs (manual only):** an admin starts a run from Admin → Translations (`POST /admin/translations/runs`). `TranslationRunner` (`translation_backfill_service.py`) records it in `translation_runs` and executes it via `translation_run_task` on the translation queue, or as an asyncio task in the API when no worker is online. One run at a time, heartbeat every 5 s, closed as interrupted after 10 minutes without one.
+- **Central log:** `app_log_service.install()` (API lifespan and each Celery worker process) adds a root-logger handler that writes warnings, errors and key events to `app_logs` from a background thread. Admin → Logs (`GET /admin/logs`) merges it with `exam_activity_logs` and `llm_usage_events`.
 
 ---
 
@@ -2348,7 +2349,6 @@ This domain drives student retention, spaced repetition schedules, daily study t
 | `GET` | `/study-plan/badges` | `None` | `Any` | `get_current_user` | 200, 401, 403, 500 | `get_cache` |
 | `POST` | `/study-plan/send-pending-email` | `None` | `Any` | `get_current_user` | 200, 401, 403, 500 | `Direct DB / Session` |
 | `POST` | `/study-plan/trigger-daily-digests` | `None` | `Any` | Public (None) | 200, 500 | `Direct DB / Session` |
-| `POST` | `/study-plan/trigger-midnight-translation` | `None` | `Any` | Public (None) | 200, 500 | `Direct DB / Session` |
 
 
 ### 12.3 Database Schemas & Persistence
@@ -3370,9 +3370,9 @@ This domain powers RankEdge's multilingual exam experience, translating question
 - `app/services/google_translation_service.py`:
   - `GoogleTranslationService`: Batch translation client calling Google Cloud Translation Advanced API with glossary support for technical exam terms.
 - `app/tasks/translation_tasks.py`:
-  - `translate_exam_questions_task()`: Celery background worker translating an entire exam paper across target languages.
-  - `async_translate_exam()`: Asyncio fallback translation worker.
-  - `reconcile_missing_translations_task()`: Maintenance task scanning for missing translations and queueing backfill jobs.
+  - `translation_run_task(run_id)`: Celery task (translation queue) executing one admin-started translation run; `async_translation_run()` is the in-API fallback.
+- `app/services/translation_backfill_service.py`:
+  - `tracker()`, `estimate_for()`, `TranslationRunner`: funnel, remaining work per paper and language, cost estimate, runs with spending cap and Stop.
 
 ### 24.2 API Endpoints
 *Admin translation triggers exposed in Domain 27 (`/api/v1/admin/exams/{id}/translate`).*
@@ -3401,8 +3401,7 @@ This domain provides distributed asynchronous job execution via Celery, backed b
   - `process_exam_pdf_task()`: Celery worker for heavy PDF parsing and OCR extraction.
   - `async_process_exam_pdf()`: Asyncio in-process fallback task.
 - `app/tasks/translation_tasks.py`:
-  - `translate_exam_questions_task()`: Distributed translation task.
-  - `reconcile_missing_translations_task()`: Nightly translation integrity reconcile job.
+  - `translation_run_task()`: Admin-started translation run (translation queue).
 - `app/tasks/sync_tasks.py`:
   - Background artifact syncing to S3 and CDN invalidations.
 
@@ -3463,7 +3462,6 @@ This domain provides platform superadmins and staff with tools for user moderati
   - `list_exam_pipeline_statuses()`, `list_stuck_pipelines()`, `resume_interrupted_pipeline()`, `dismiss_stuck_pipeline()`: Pipeline failure recovery controls.
   - `approve_and_publish_exam()`: Production release gate for verified exam papers.
   - `sync_exam_s3_artifacts()`, `get_exam_sync_status()`: S3 export and CDN cache warming.
-  - `trigger_exam_translation()`, `trigger_reconcile_translations()`: Manual translation dispatchers.
 - `app/services/admin_service.py`:
   - `AdminService`: Encapsulates administrative business logic, database queries, and role verification.
 - `app/services/task_registry.py`:
@@ -3499,9 +3497,6 @@ This domain provides platform superadmins and staff with tools for user moderati
 | `POST` | `/admin/upload-answer-key` | `None` | `Any` | `role_checker` | 202, 401, 403, 500 | `invalidate_` |
 | `POST` | `/admin/{exam_id}/approve-all-questions` | `None` | `Any` | `role_checker` | 200, 401, 403, 404, 500 | `QuestionService` |
 | `POST` | `/admin/exams/{exam_id}/approve-all-questions` | `None` | `Any` | `role_checker` | 200, 401, 403, 404, 500 | `QuestionService` |
-| `POST` | `/admin/{exam_id}/translate` | `None` | `Any` | `role_checker` | 200, 401, 403, 404, 500 | `invalidate_`, `QuestionTranslationService` |
-| `POST` | `/admin/exams/{exam_id}/translate` | `None` | `Any` | `role_checker` | 200, 401, 403, 404, 500 | `invalidate_`, `QuestionTranslationService` |
-| `POST` | `/admin/exams/reconcile-translations` | `None` | `Any` | `role_checker` | 200, 401, 403, 500 | `QuestionTranslationService` |
 | `GET` | `/admin/languages` | `None` | `Any` | `role_checker` | 200, 401, 403, 500 | `Direct DB / Session` |
 
 

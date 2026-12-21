@@ -278,3 +278,5 @@ __all__.extend(["PaymentOrder", "PaymentOrderStatus"])
 from app.db.models.exam_activity import ExamActivityLog
 
 __all__.extend(["ExamActivityLog"])
+from app.db.models.ops import TranslationRun, AppLog
+__all__.extend(["TranslationRun", "AppLog"])

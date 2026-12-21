@@ -8,7 +8,7 @@ There is no admin page for this yet. Read it with SQL (below) or, for the billed
 
 | Feature (`feature`) | Where it runs | What `exam_id` / `attempt_id` / `detail` hold |
 |---|---|---|
-| `translation` | `GeminiApiTranslationService`, the only translator (exam pipeline, on-demand, nightly jobs, explanations) | `exam_id` when translating a whole exam; `detail` = target language (`Hindi`, `Marathi`, …). Translations made on demand while a student views a question have no `exam_id`. |
+| `translation` | `GeminiApiTranslationService`, the only translator. It runs only inside a translation run an admin starts from Admin → Translations (questions, options, passages, explanations, option analyses); there is no automatic, nightly or on-demand translation | `exam_id` of the paper being translated; `detail` = target language (`Hindi`, `Marathi`, …). Admin → Translations shows this feature's spend (today, 7 and 30 days, all time) and uses its past output/input token ratio for the cost estimate. Failed requests appear on Admin → Logs (source *AI requests*). |
 | `knowledge_tagging` | `KnowledgeAIExtractor` (concepts / entities / relationships per batch of questions) | `exam_id` when enriching an exam |
 | `attempt_report` | `ReportAISynthesizer` for one submitted attempt | `exam_id`, `attempt_id`, `user_id` |
 | `cumulative_report` | `ReportAISynthesizer` for a student's all-exams report | `user_id` (exam and attempt are not single ids, so they are empty) |
