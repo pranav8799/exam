@@ -287,30 +287,13 @@ async def async_process_exam_pdf(
             await pm.on_pipeline_1_completed(exam_id)
         await _log_extraction_finished(exam_id, started_at, execution_engine)
 
-        # Trigger background question translation pipeline (English, Hindi, Marathi only) if enabled
-        if settings.ENABLE_TRANSLATION_PIPELINE:
-            try:
-                from app.tasks.celery_app import has_active_celery_workers
-                from app.tasks.translation_tasks import translate_exam_questions_task, async_translate_exam
-                from app.core.languages import ACTIVE_TRANSLATION_LANGUAGE_CODES
-                
-                target_langs = list(ACTIVE_TRANSLATION_LANGUAGE_CODES)
-
-                await activity.record(
-                    "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam_id=exam_id,
-                    message=f"Translation into {', '.join(target_langs)} started automatically after extraction.",
-                    details={"languages": target_langs, "trigger": "after_extraction"},
-                )
-                if has_active_celery_workers():
-                    translate_exam_questions_task.delay(str(exam_id), target_languages=target_langs)
-                    log.info(f"🌐 Dispatched background translation task to Celery worker for Exam #{exam_id}.")
-                else:
-                    asyncio.create_task(
-                        async_translate_exam(str(exam_id), target_languages=target_langs, execution_engine="BackgroundTasks")
-                    )
-                    log.info(f"🌐 Dispatched background translation task via asyncio for Exam #{exam_id}.")
-            except Exception as trans_err:
-                log.warning(f"Could not auto-trigger post-extraction translation for Exam #{exam_id}: {trans_err}")
+        # Translation is never started from an upload: it costs Gemini credits, so an admin starts it
+        # from Admin -> Translations after checking the estimate (see translation_backfill_service).
+        await activity.record(
+            "TRANSLATION_WAITING", stage="translation", status=activity.INFO, exam_id=exam_id,
+            message="Extraction finished. Translation is manual: start it from Admin → Translations.",
+            details={"trigger": "after_extraction"},
+        )
 
         # Extraction ends here: no LLM tagging and no embeddings are started from an upload. Embeddings
         # and similar-question lists are built by the search-index runs an admin starts (Admin → Similar

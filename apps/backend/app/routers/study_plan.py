@@ -1160,15 +1160,3 @@ async def trigger_daily_digests_for_all_users(
     from app.services.daily_scheduler_service import run_daily_midnight_dispatch
     res = await run_daily_midnight_dispatch(force=True)
     return res
-
-
-@router.post("/trigger-midnight-translation")
-async def trigger_midnight_translation(
-    _admin: User = Depends(require_roles([UserRole.ADMIN, UserRole.SUPER_ADMIN])),
-):
-    """Admin Trigger: Runs the midnight batch translation job immediately (for testing/manual force-run).
-    Translates all un-translated question stems + options into Hindi and Marathi.
-    Cache deduplication is bypassed when called directly."""
-    from app.services.daily_scheduler_service import run_midnight_translation_job
-    res = await run_midnight_translation_job()
-    return res

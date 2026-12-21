@@ -142,36 +142,122 @@ async def test_coverage_per_exam_and_language(client):
 
 
 @pytest.mark.anyio
-async def test_starting_translation(client, monkeypatch):
-    started = []
+async def test_tracker_and_estimate(client):
+    base = "/api/v1/admin/translations"
+    body = (await client.get(base, headers=_h("admin"))).json()
+    exam = next(e for e in body["exams"] if e["exam_id"] == _state["exam"])
+    # What a run would translate matches the coverage gap: hi = q2 (an English copy) + q2's explanation;
+    # mr = q2 + 3 options + 2 explanations + 1 analysis
+    assert exam["remaining_items"] == 9
+    assert {k: v["items"] for k, v in exam["remaining"]["hi"].items()} == {"questions": 1, "explanations": 1}
+    assert {k: v["items"] for k, v in exam["remaining"]["mr"].items()} == {
+        "questions": 1, "options": 3, "explanations": 2, "analyses": 1}
+    assert exam["remaining"]["hi"]["questions"]["chars"] == len("Mountain?")
+    assert exam["estimate_inr"] > 0
+    done = next(e for e in body["exams"] if e["exam_id"] == _state["done"])
+    assert (done["remaining_items"], done["estimate_inr"]) == (0, 0.0)
 
-    async def fake_exam(exam_id, force=False):
-        started.append(("exam", exam_id))
+    funnel = body["funnel"]
+    assert (funnel["papers"], funnel["papers_with_questions"], funnel["questions"]) == (2, 2, 3)
+    assert (funnel["papers_fully_translated"], funnel["papers_partly_translated"], funnel["papers_not_translated"]) == (1, 1, 0)
+    est = body["estimate"]
+    assert est["all"]["items"] == 9 and est["questions"]["items"] == 5 and est["explanations"]["items"] == 4
+    assert est["all"]["inr_low"] < est["all"]["inr"] < est["all"]["inr_high"]
+    assert body["spend"]["all_time"] == {"inr": 0.0, "requests": 0}
+    assert body["active_run"] is None and body["recent_runs"] == []
 
-    async def fake_all():
-        started.append(("all", None))
+    res = await client.post(f"{base}/estimate", json={"languages": ["hi"], "parts": "questions"}, headers=_h("admin"))
+    assert res.status_code == 200 and (res.json()["items"], res.json()["exam_ids"]) == (1, [_state["exam"]])
+    res = await client.post(f"{base}/estimate", json={"exam_ids": [_state["done"]]}, headers=_h("admin"))
+    assert (res.json()["items"], res.json()["inr"]) == (0, 0.0)
+    assert (await client.post(f"{base}/estimate", json={}, headers=_h("student"))).status_code == 403
 
-    monkeypatch.setattr("app.routers.translations._translate_exam", fake_exam)
-    monkeypatch.setattr("app.routers.translations._translate_all", fake_all)
-    import importlib
-    # app.tasks exposes a Celery object named celery_app, so patch the module itself
-    monkeypatch.setattr(importlib.import_module("app.tasks.celery_app"), "has_active_celery_workers", lambda *a, **k: False)
+
+@pytest.mark.anyio
+async def test_translation_runs(client, monkeypatch):
+    from app.config.settings import settings
+    from app.services import translation_backfill_service as backfill
+    from app.services.gemini_api_translation_service import TranslationAborted
+    from app.services.translation_service import QuestionTranslationService
 
     base = "/api/v1/admin/translations"
-    assert (await client.post(f"{base}/exams/{_state['exam']}", headers=_h("student"))).status_code == 403
-    assert (await client.post(f"{base}/exams/999999", headers=_h("admin"))).status_code == 404
-    res = await client.post(f"{base}/exams/{_state['exam']}", headers=_h("admin"))
-    assert res.status_code == 202 and started == [("exam", _state["exam"])]
-    assert (await client.post(f"{base}/run-all", headers=_h("admin"))).status_code == 202
-    assert started[-1] == ("all", None)
+    monkeypatch.setattr(settings, "ENABLE_TRANSLATION_PIPELINE", True)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr("app.db.session.async_session_factory", lambda: AsyncSession(test_engine, expire_on_commit=False))
+    dispatched = []
+    monkeypatch.setattr("app.routers.translations._dispatch", lambda run_id: dispatched.append(run_id) or "api")
 
-    # Not twice at once
-    async with AsyncSession(test_engine) as s:
-        s.add(PipelineRun(exam_id=_state["exam"], pipeline_type="QUESTION_TRANSLATION", status="RUNNING",
-                          current_step="TRANSLATING_HINDI", progress_percent=40.0))
-        await s.commit()
-    assert (await client.post(f"{base}/exams/{_state['exam']}", headers=_h("admin"))).status_code == 409
-    assert (await client.post(f"{base}/run-all", headers=_h("admin"))).status_code == 409
-    listing = (await client.get(base, headers=_h("admin"))).json()
-    run = next(e for e in listing["exams"] if e["exam_id"] == _state["exam"])["translation_run"]
-    assert (run["status"], run["progress_percent"]) == ("RUNNING", 40.0)
+    class FakeTranslator:
+        should_stop = None
+
+        def __init__(self):
+            self.spent_usd, self.requests_ok, self.requests_failed = 0.0, 0, 0
+
+    behaviour = {"spend": 0.01, "fail": None}
+    calls = []
+
+    async def fake_translate_exam(self, exam_id, target_languages=None, task_id=None,
+                                  include_questions=True, include_explanations=True, **kwargs):
+        calls.append((exam_id, tuple(target_languages), include_questions, include_explanations))
+        if behaviour["fail"]:
+            raise TranslationAborted(*behaviour["fail"])
+        self.translator.spent_usd += behaviour["spend"]
+        self.translator.requests_ok += 2
+        reason = await self.translator.should_stop()  # what the real translator does before each request
+        if reason:
+            raise TranslationAborted(*reason)
+        return {"translations_added": 5, "explanations_added": 3, "analyses_added": 1}
+
+    monkeypatch.setattr(QuestionTranslationService, "translate_exam", fake_translate_exam)
+    runner = backfill.TranslationRunner(translator_factory=FakeTranslator)
+    rate = settings.LLM_USD_TO_INR
+
+    assert (await client.post(f"{base}/runs", json={}, headers=_h("student"))).status_code == 403
+    assert (await client.post(f"{base}/runs", json={"exam_ids": [999999]}, headers=_h("admin"))).status_code == 404
+
+    # 1. A run over everything left, with a cap
+    res = await client.post(f"{base}/runs", json={"budget_inr": 500}, headers=_h("admin"))
+    assert res.status_code == 202, res.text
+    run = res.json()
+    assert run["status"] == "queued" and dispatched == [run["id"]]
+    assert run["progress"]["exam_ids"] == [_state["exam"]]  # the finished paper is skipped
+    assert run["estimate"]["items"] == 9 and run["options"]["languages"] == ["hi", "mr"]
+    assert run["triggered_by_email"] == "admin@cov.test"
+    # One at a time
+    busy = await client.post(f"{base}/runs", json={}, headers=_h("admin"))
+    assert busy.status_code == 409 and busy.json()["detail"]["run_id"] == run["id"]
+
+    finished = await runner.execute(run["id"])
+    assert finished.status == "succeeded"
+    assert calls == [(_state["exam"], ("hi", "mr"), True, True)]
+    assert finished.summary["texts_added"] == 5 and finished.summary["papers_done"] == 1
+    assert finished.summary["spent_inr"] == round(0.01 * rate, 2)
+    listed = (await client.get(f"{base}/runs", headers=_h("admin"))).json()
+    assert listed[0]["id"] == run["id"] and listed[0]["status"] == "succeeded"
+
+    # 2. Out of credit: the run ends as failed with the reason, nothing is retried
+    behaviour["fail"] = ("out_of_credit", "Gemini says the account is out of credit (billing).")
+    run2 = (await client.post(f"{base}/runs", json={"parts": "questions", "languages": ["hi"]}, headers=_h("admin"))).json()
+    assert run2["options"]["parts"] == "questions"
+    out = await runner.execute(run2["id"])
+    assert (out.status, out.error_code) == ("failed", "out_of_credit")
+    assert calls[-1] == (_state["exam"], ("hi",), True, False)
+
+    # 3. The spending cap stops the run
+    behaviour.update(fail=None, spend=10.0)
+    run3 = (await client.post(f"{base}/runs", json={"budget_inr": 1}, headers=_h("admin"))).json()
+    capped = await runner.execute(run3["id"])
+    assert (capped.status, capped.error_code) == ("stopped", "budget")
+    assert "Spending cap" in capped.error_message
+
+    # 4. Stop before it starts
+    run4 = (await client.post(f"{base}/runs", json={}, headers=_h("admin"))).json()
+    stopped = (await client.post(f"{base}/runs/{run4['id']}/stop", headers=_h("admin"))).json()
+    assert stopped["status"] == "stopped" and stopped["stop_requested"] is True
+    assert (await runner.execute(run4["id"])).status == "stopped"  # a stopped run is never executed
+    body = (await client.get(base, headers=_h("admin"))).json()
+    assert body["active_run"] is None and len(body["recent_runs"]) == 4
+
+    # Switched off: no run can start
+    monkeypatch.setattr(settings, "ENABLE_TRANSLATION_PIPELINE", False)
+    assert (await client.post(f"{base}/runs", json={}, headers=_h("admin"))).status_code == 400

@@ -124,10 +124,19 @@ async def test_other_student_cannot_retry_and_wipe_an_attempt(client):
 
 # ───────────────────────── background job triggers ─────────────────────────
 @pytest.mark.anyio
-@pytest.mark.parametrize("path", ["trigger-daily-digests", "trigger-midnight-translation"])
+@pytest.mark.parametrize("path", ["trigger-daily-digests"])
 async def test_job_triggers_require_admin(client, path):
     assert (await client.post(f"/api/v1/study-plan/{path}")).status_code == 401
     assert (await client.post(f"/api/v1/study-plan/{path}", headers=_h("owner"))).status_code == 403
+
+
+@pytest.mark.anyio
+async def test_translation_only_starts_from_the_admin_translations_page(client):
+    # The nightly translation trigger is gone: translation runs start only from Admin -> Translations
+    assert (await client.post("/api/v1/study-plan/trigger-midnight-translation", headers=_h("owner"))).status_code in (404, 405)
+    assert (await client.post("/api/v1/admin/translations/runs", json={})).status_code == 401
+    assert (await client.post("/api/v1/admin/translations/runs", json={}, headers=_h("owner"))).status_code == 403
+    assert (await client.get("/api/v1/admin/logs", headers=_h("owner"))).status_code == 403
 
 
 # ───────────────────────── Clerk (Google-only) exchange ─────────────────────────

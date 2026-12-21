@@ -3,6 +3,7 @@
 No network: the HTTP request (`_request`) is replaced by a fake.
 """
 import unittest
+import unittest.mock
 from typing import List, Optional
 
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -141,3 +142,65 @@ class TestTranslateExamSkipsFailedTexts(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFatalErrorsStopTheRun(unittest.IsolatedAsyncioTestCase):
+    """Out of credit (HTTP 402) or a bad key stops at once: no retries, no further requests."""
+
+    def _service(self, handler, **kwargs):
+        import httpx
+        from app.services import gemini_api_translation_service as mod
+
+        real_client = httpx.AsyncClient
+        self.calls = 0
+
+        def counting(request):
+            self.calls += 1
+            return handler(request)
+
+        svc = GeminiApiTranslationService(api_key="test-key", model="gemini-test", max_items_per_request=2, **kwargs)
+
+        async def no_usage(*args, **kw):
+            return None
+
+        svc._record_usage = no_usage  # type: ignore[method-assign]
+        self._patch = unittest.mock.patch.object(
+            mod.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(counting), **kw))
+        self._patch.start()
+        self.addCleanup(self._patch.stop)
+        return svc
+
+    async def test_out_of_credit_is_not_retried(self):
+        import httpx
+        from app.services.gemini_api_translation_service import TranslationAborted
+
+        svc = self._service(lambda req: httpx.Response(402, text='{"error": "prepayment credits are depleted"}'))
+        with self.assertRaises(TranslationAborted) as caught:
+            await svc.translate_batch(["one", "two", "three", "four", "five", "six"], target_language="hi")
+        self.assertEqual(caught.exception.code, "out_of_credit")
+        self.assertLessEqual(self.calls, 3)  # at most the requests already in flight, never retried
+        before = self.calls
+        with self.assertRaises(TranslationAborted):
+            await svc.translate_batch(["seven"], target_language="hi")
+        self.assertEqual(self.calls, before)  # an aborted translator sends nothing more
+
+    async def test_invalid_key_stops(self):
+        import httpx
+        from app.services.gemini_api_translation_service import TranslationAborted
+
+        svc = self._service(lambda req: httpx.Response(400, text='{"error": "API key not valid. Please pass a valid API key."}'))
+        with self.assertRaises(TranslationAborted) as caught:
+            await svc.translate_batch(["one"], target_language="hi")
+        self.assertEqual((caught.exception.code, self.calls), ("auth", 1))
+
+    async def test_stop_hook_is_checked_before_each_request(self):
+        import httpx
+        from app.services.gemini_api_translation_service import TranslationAborted
+
+        async def stop():
+            return ("stopped", "Stopped by an admin.")
+
+        svc = self._service(lambda req: httpx.Response(200, json={}), should_stop=stop)
+        with self.assertRaises(TranslationAborted) as caught:
+            await svc.translate_batch(["one"], target_language="hi")
+        self.assertEqual((caught.exception.code, self.calls), ("stopped", 0))

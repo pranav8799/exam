@@ -41,6 +41,7 @@ const breadcrumbMap: Record<string, string> = {
   subscriptions: 'Subscriptions & Billing',
   'exam-syllabus': 'Exam Types › Syllabus',
   'similar-questions': 'Similar Questions',
+  logs: 'Logs',
 };
 
 interface AdminNotificationItem {

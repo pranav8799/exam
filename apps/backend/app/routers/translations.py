@@ -1,106 +1,143 @@
-"""Admin: translation coverage per language, and running the translation jobs."""
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+"""Admin -> Translations: the translation tracker, cost estimate and translation runs.
+
+Translation is manual only. GET returns the tracker (what is uploaded, extracted, translated and left, per
+paper and language, with the estimated cost and what translation has spent so far). An admin checks the
+estimate (POST /estimate for a chosen scope) and starts a run (POST /runs), optionally with a spending cap.
+One run at a time (409 otherwise); a run can be stopped (POST /runs/{id}/stop) and keeps its history.
+
+Runs go to the translation worker (Celery, translation queue) when one is online, else they run in the API
+process. Either way the run row holds the progress, the spend and the outcome.
+"""
+import asyncio
+from typing import List, Literal, Optional, Set
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config.logger import setup_logger
 from app.core.deps import require_admin_section
 from app.db.models import Exam
+from app.db.models.ops import TranslationRun
 from app.db.models.user import User
 from app.db.session import get_async_session
-from app.services import translation_coverage_service
+from app.services import translation_backfill_service as backfill
 
 logger = setup_logger("TranslationsAdmin")
 router = APIRouter(prefix="/admin/translations", tags=["Admin: Translations"])
 admin_only = require_admin_section("admin.translations")
 
+# Keeps references to runs executing in this process (asyncio only keeps weak ones)
+_running_tasks: Set[asyncio.Task] = set()
 
-@router.get("", summary="Translation coverage per exam and language")
-async def get_translation_coverage(
+
+class ScopePayload(BaseModel):
+    exam_ids: Optional[List[int]] = Field(default=None, description="Papers to translate; empty = every paper with work left")
+    languages: Optional[List[str]] = Field(default=None, description='Language codes, e.g. ["hi", "mr"]; empty = all')
+    parts: Literal["all", "questions", "explanations"] = Field(
+        default="all", description='"questions": question, option and passage text; "explanations": explanations '
+                                   'and option analyses; "all": both')
+
+
+class StartRunPayload(ScopePayload):
+    budget_inr: Optional[float] = Field(default=None, gt=0, description="Stop the run once it has spent this much (₹)")
+
+
+@router.get("", summary="Translation tracker: coverage, what is left, estimate, spend, runs")
+async def get_tracker(
     _admin: User = Depends(admin_only),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Questions, options, explanations and option analyses in English, Hindi and Marathi, per exam."""
-    return await translation_coverage_service.coverage(session)
+    return await backfill.tracker(session)
 
 
-async def _translate_exam(exam_id: int, force: bool = False) -> None:
-    from app.config.settings import get_settings
-    if not get_settings().ENABLE_TRANSLATION_PIPELINE:
-        logger.info(f"🚫 [TRANSLATION DISABLED] Skipping _translate_exam for Exam #{exam_id}")
-        return
-
-    from app.db.session import async_session_factory
-    from app.services.translation_service import QuestionTranslationService
-
-    async with async_session_factory() as s:
-        await QuestionTranslationService(s).translate_exam(exam_id, force_retranslate=force)
+@router.post("/estimate", summary="Estimated cost of translating a scope")
+async def estimate(
+    payload: ScopePayload,
+    _admin: User = Depends(admin_only),
+    session: AsyncSession = Depends(get_async_session),
+):
+    return await backfill.estimate_for(session, exam_ids=payload.exam_ids, languages=payload.languages,
+                                       parts=payload.parts)
 
 
-async def _translate_all() -> None:
-    from app.config.settings import get_settings
-    if not get_settings().ENABLE_TRANSLATION_PIPELINE:
-        logger.info("🚫 [TRANSLATION DISABLED] Skipping _translate_all")
-        return
+def _dispatch(run_id: int) -> str:
+    """Translation worker when one is online, else this API process."""
+    try:
+        from app.tasks.celery_app import has_active_celery_workers
+        if has_active_celery_workers():
+            from app.tasks.translation_tasks import translation_run_task
+            translation_run_task.delay(run_id)
+            return "worker"
+    except Exception as err:
+        logger.warning(f"Could not hand translation run #{run_id} to the worker ({err}); running it in the API.")
+    task = asyncio.create_task(backfill.TranslationRunner().execute(run_id))
+    _running_tasks.add(task)
+    task.add_done_callback(_running_tasks.discard)
+    return "api"
 
-    from app.db.session import async_session_factory
-    from app.services.translation_service import QuestionTranslationService
 
-    async with async_session_factory() as s:
-        await QuestionTranslationService(s).reconcile_all_missing_translations()
-
-
-@router.post("/exams/{exam_id}", status_code=status.HTTP_202_ACCEPTED, summary="Translate what's missing for one exam")
-async def translate_exam_now(
-    exam_id: int,
-    background_tasks: BackgroundTasks,
-    force: bool = False,
+@router.post("/runs", status_code=status.HTTP_202_ACCEPTED, summary="Start a translation run")
+async def start_run(
+    payload: StartRunPayload,
     admin: User = Depends(admin_only),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Translates the exam's missing questions, options, passages, explanations and analyses (Hindi, Marathi)."""
-    exam = await session.get(Exam, exam_id)
-    if not exam:
-        raise HTTPException(status_code=404, detail="Exam not found")
-    if not force and await translation_coverage_service.is_translating(session, exam_id):
-        raise HTTPException(status_code=409, detail="This exam is already being translated.")
+    if payload.exam_ids:
+        found = set((await session.exec(select(Exam.id).where(col(Exam.id).in_(payload.exam_ids)))).all())
+        missing = [i for i in payload.exam_ids if i not in found]
+        if missing:
+            raise HTTPException(status_code=404, detail=f"Paper(s) not found: {missing}")
+    runner = backfill.TranslationRunner()
     try:
-        from app.tasks.celery_app import has_active_celery_workers
-        from app.tasks.translation_tasks import translate_exam_questions_task
+        run = await runner.create_run(admin, exam_ids=payload.exam_ids, languages=payload.languages,
+                                      parts=payload.parts, budget_inr=payload.budget_inr)
+    except backfill.RunAlreadyActive as busy:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(busy), "run_id": busy.run_id})
+    except backfill.TranslationDisabled as off:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(off))
+    except ValueError as bad:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(bad))
 
-        if has_active_celery_workers():
-            translate_exam_questions_task.delay(exam_id)
-        else:
-            background_tasks.add_task(_translate_exam, exam_id, force)
-    except Exception as err:
-        logger.warning(f"Celery dispatch failed ({err}); translating exam {exam_id} in the background")
-        background_tasks.add_task(_translate_exam, exam_id, force)
-    from app.services import exam_activity_service as activity
-    await activity.record(
-        "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam=exam, actor=admin,
-        message="Translation of the missing texts started by an admin" + (" (forced re-translation)." if force else "."),
-        details={"trigger": "admin", "force": force}, session=session,
-    )
-    return {"status": "QUEUED", "exam_id": exam_id, "force": force}
+    where = _dispatch(run.id)
+    if payload.exam_ids:
+        from app.services import exam_activity_service as activity
+        for exam in (await session.exec(select(Exam).where(col(Exam.id).in_(payload.exam_ids)))).all():
+            await activity.record(
+                "TRANSLATION_QUEUED", stage="translation", status=activity.INFO, exam=exam, actor=admin,
+                message=f"Included in translation run #{run.id}, started by an admin.",
+                details={"trigger": "admin", "run_id": run.id, "parts": payload.parts}, session=session,
+            )
+    logger.info(f"Translation run #{run.id} started by user #{admin.id} ({where})")
+    return {**backfill.run_to_dict(run), "executes_on": where}
 
 
-@router.post("/run-all", status_code=status.HTTP_202_ACCEPTED, summary="Translate what's missing for every exam")
-async def translate_everything_now(
-    background_tasks: BackgroundTasks,
+@router.post("/runs/{run_id}/stop", summary="Stop a translation run")
+async def stop_run(run_id: int, _admin: User = Depends(admin_only)):
+    run = await backfill.TranslationRunner().request_stop(run_id)
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return backfill.run_to_dict(run)
+
+
+@router.get("/runs", summary="Translation run history")
+async def list_runs(
+    limit: int = Query(default=20, ge=1, le=100),
     _admin: User = Depends(admin_only),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """The same backfill the nightly job does, started now."""
-    if await translation_coverage_service.is_translating(session):
-        raise HTTPException(status_code=409, detail="A translation is already running. Try again when it finishes.")
-    try:
-        from app.tasks.celery_app import has_active_celery_workers
-        from app.tasks.translation_tasks import reconcile_missing_translations_task
+    runs = (await session.exec(select(TranslationRun).order_by(col(TranslationRun.id).desc()).limit(limit))).all()
+    return [backfill.run_to_dict(r) for r in runs]
 
-        if has_active_celery_workers():
-            reconcile_missing_translations_task.delay()
-        else:
-            background_tasks.add_task(_translate_all)
-    except Exception as err:
-        logger.warning(f"Celery dispatch failed ({err}); translating all exams in the background")
-        background_tasks.add_task(_translate_all)
-    return {"status": "QUEUED"}
+
+@router.get("/runs/{run_id}", summary="One translation run")
+async def get_run(
+    run_id: int,
+    _admin: User = Depends(admin_only),
+    session: AsyncSession = Depends(get_async_session),
+):
+    run = await session.get(TranslationRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return backfill.run_to_dict(run)

@@ -455,7 +455,7 @@ async def exam_journey(session: AsyncSession, exam_id: int) -> Optional[Dict[str
             else:
                 t_state = "failed" if t_run and t_run.status == "FAILED" else "pending"
                 t_detail = f"{missing_texts} text(s) still to translate"
-                t_todo = "Translations → Translate missing (the nightly job also fills gaps)."
+                t_todo = "Admin → Translations: check the estimate, then start a translation run for this paper."
         except Exception as err:
             logger.warning(f"Translation coverage for exam #{exam_id} unavailable: {err}")
             t_state = "unknown"

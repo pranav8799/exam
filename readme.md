@@ -112,6 +112,18 @@ Production checklist:
 - `COOKIE_SECURE=true` when served over HTTPS.
 - Run `alembic upgrade head` before starting a new API image.
 
+## Running the admin
+
+The step-by-step guide for admins is [docs/ADMIN_PAPER_PIPELINE_GUIDE.md](docs/ADMIN_PAPER_PIPELINE_GUIDE.md): uploading a PDF, extraction, review, publishing, vectors, similar lists, translation, the activity log and the Logs page. The short version:
+
+1. **Upload & Exam Pipeline**: upload the PDF. Extraction runs on its own; watch the paper's row.
+2. **Question & Solution QA**: approve or fix every question, then **Approve & Publish Package**.
+3. **Similar Questions** → **Build vectors**, then **Build similar lists**, once per batch of papers.
+4. **Translations**: Hindi and Marathi are **only translated when you start a run**. Nothing translates after an upload, on a schedule or when a student opens a paper (they see English until then). The page shows the funnel (papers → questions → translated → left), coverage per language, and the estimated cost of what is left. Pick papers, languages and parts, set a spending cap and start the run. It shows progress and spend live, can be stopped, and stops on its own at the cap or when Gemini reports no credit or a bad key.
+5. **Logs**: one timeline of warnings, errors and key events from the API and workers, paper activity and failed AI requests. Filter it by date, level, source, section, service, paper or text. Entries are kept 30 days.
+
+Deleting a paper (**Upload & Exam Pipeline** → delete, or **Overwrite** on re-upload) removes its questions, options, passages, translations, explanations, answer keys, review tasks, attempts and responses, bookmarks, reports, vectors and similar lists, its generated test and its syllabus. Its activity log and AI usage records are kept as history. The uploaded PDF file in storage is not deleted.
+
 ## Security rules for contributors
 
 - Every endpoint that takes a user, attempt or other per-user ID must check that the caller owns it, or that the caller is staff. For an object owned by someone else, return 404, not 403, so its existence isn't confirmed.
@@ -125,5 +137,6 @@ Production checklist:
 - [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md): product overview
 - [docs/architecture_diagram.md](docs/architecture_diagram.md) and [docs/database_diagram.md](docs/database_diagram.md)
 - [docs/BRANCHING_STRATEGY.md](docs/BRANCHING_STRATEGY.md)
+- [docs/ADMIN_PAPER_PIPELINE_GUIDE.md](docs/ADMIN_PAPER_PIPELINE_GUIDE.md): admin guide, from a PDF to a paper students can take, translation runs and the Logs page
 - [docs/celery_pipeline_integration_guide.md](docs/celery_pipeline_integration_guide.md): exam ingestion pipeline
 - [HLD_LLD_BACKEND.md](HLD_LLD_BACKEND.md) and [HLD_LLD_FRONTEND.md](HLD_LLD_FRONTEND.md)

@@ -2,7 +2,8 @@
 Exam Question Translation Pipeline Service.
 Translates all question stems, options, and passages for an exam into the active translation
 languages (TRANSLATION_LANGUAGES, default English/Hindi/Marathi) through the Gemini Developer API.
-Provides real-time PipelineRun progress tracking and midnight reconciliation for missing translations.
+Provides real-time PipelineRun progress tracking per paper. Runs only inside a translation run an
+admin starts (translation_backfill_service); nothing calls it on upload, on a schedule or for students.
 """
 
 import asyncio
@@ -25,6 +26,7 @@ from app.db.models import (
     PassageTranslation,
     LanguageCode,
 )
+from app.db.models.enums import QuestionStatus
 from app.db.models.pipeline_run import PipelineRun
 from app.core.languages import (
     get_active_translation_languages,
@@ -32,7 +34,7 @@ from app.core.languages import (
     normalize_language,
     SUPPORTED_LANGUAGES_LIST,
 )
-from app.services.gemini_api_translation_service import GeminiApiTranslationService
+from app.services.gemini_api_translation_service import GeminiApiTranslationService, TranslationAborted
 from app.cache import invalidate_exam_cache, invalidate_pipeline_status_cache
 
 logger = setup_logger("TranslationPipeline")
@@ -87,7 +89,7 @@ class QuestionTranslationService:
         run.progress_percent = max(0.0, min(100.0, progress_percent))
         if error_log:
             run.error_log = error_log
-        if status in ("COMPLETED", "FAILED"):
+        if status in ("COMPLETED", "FAILED", "CANCELLED"):
             run.completed_at = datetime.now(timezone.utc)
 
         sess.add(run)
@@ -108,6 +110,8 @@ class QuestionTranslationService:
         target_languages: Optional[List[str]] = None,
         task_id: Optional[str] = None,
         force_retranslate: bool = False,
+        include_explanations: bool = True,
+        include_questions: bool = True,
     ) -> Dict[str, Any]:
         """
         Translates all questions, options, and passages for the specified exam
@@ -144,7 +148,8 @@ class QuestionTranslationService:
             # 1. Fetch questions for this exam
             q_stmt = (
                 select(Question)
-                .where(Question.exam_id == exam_id)
+                # Rejected questions are never shown, so they are not translated (no credits spent on them)
+                .where(Question.exam_id == exam_id, col(Question.status) != QuestionStatus.REJECTED)
                 .order_by(col(Question.question_number_in_paper))
             )
             q_res = await sess.exec(q_stmt)
@@ -230,6 +235,22 @@ class QuestionTranslationService:
                 for pt in existing_pass_trans
             }
 
+            # A Hindi/Marathi row that is the English unchanged (a failed translation saved as a copy) is
+            # translated again and overwritten: the tracker counts it as untranslated too
+            from app.services.translation_coverage_service import is_english_copy
+            q_copies: Dict[Tuple[int, str], QuestionTranslation] = {}
+            for t in existing_q_trans:
+                key = (t.question_id, t.language.value if hasattr(t.language, "value") else str(t.language))
+                if key[1] != "ENGLISH" and is_english_copy(t.question_text, q_eng_text.get(t.question_id)):
+                    q_copies[key] = t
+                    q_trans_set.discard(key)
+            opt_copies: Dict[Tuple[int, str], OptionTranslation] = {}
+            for ot in existing_opt_trans:
+                key = (ot.option_id, ot.language.value if hasattr(ot.language, "value") else str(ot.language))
+                if key[1] != "ENGLISH" and is_english_copy(ot.option_text, opt_eng_text.get(ot.option_id)):
+                    opt_copies[key] = ot
+                    opt_trans_set.discard(key)
+
             pass_eng_text: Dict[int, str] = {}
             for pt in existing_pass_trans:
                 lang_str = pt.language.value if hasattr(pt.language, "value") else str(pt.language)
@@ -240,7 +261,7 @@ class QuestionTranslationService:
             total_langs = len(langs_to_process)
 
             # 5. Process each target language
-            for lang_idx, (target_iso, target_enum) in enumerate(langs_to_process, 1):
+            for lang_idx, (target_iso, target_enum) in enumerate(langs_to_process if include_questions else [], 1):
                 pct = 5.0 + (90.0 * (lang_idx - 1) / total_langs)
                 step_name = f"TRANSLATING_{target_enum} ({lang_idx}/{total_langs})"
                 await self._update_run_status(sess, exam_id, "RUNNING", step_name, pct)
@@ -284,6 +305,13 @@ class QuestionTranslationService:
                 for q in missing_qs:
                     orig_text = q_eng_text.get(q.id, "")
                     t_text = trans_dict.get(orig_text, orig_text)
+                    copy_row = q_copies.get((q.id, target_enum))
+                    if copy_row is not None and not force_retranslate:
+                        copy_row.question_text = t_text
+                        sess.add(copy_row)
+                        q_trans_set.add((q.id, target_enum))
+                        total_added += 1
+                        continue
                     to_insert_qt.append(QuestionTranslation(
                         question_id=q.id,
                         language=lang_db_enum,
@@ -296,6 +324,13 @@ class QuestionTranslationService:
                 for o in missing_opts:
                     orig_text = opt_eng_text.get(o.id, "")
                     t_text = trans_dict.get(orig_text, orig_text)
+                    copy_row = opt_copies.get((o.id, target_enum))
+                    if copy_row is not None and not force_retranslate:
+                        copy_row.option_text = t_text
+                        sess.add(copy_row)
+                        opt_trans_set.add((o.id, target_enum))
+                        total_added += 1
+                        continue
                     to_insert_ot.append(OptionTranslation(
                         option_id=o.id,
                         language=lang_db_enum,
@@ -346,18 +381,24 @@ class QuestionTranslationService:
                 await sess.commit()
 
             # 6. Explanations and option analyses (English -> Hindi/Marathi). A failure here doesn't
-            # undo the question translations; the nightly job retries what's missing.
+            # undo the question translations; the next translation run retries what's missing.
             explanation_counts: Dict[str, int] = {}
             try:
+                if not include_explanations:
+                    raise _SkipExplanations()
                 await self._update_run_status(sess, exam_id, "RUNNING", "TRANSLATING_EXPLANATIONS", 96.0)
                 from app.services.explanation_translation_service import translate_explanations
                 explanation_counts = await translate_explanations(
                     sess, self.translator, question_ids=q_ids,
                     target_languages=[iso for iso, _ in langs_to_process],
                 )
+            except _SkipExplanations:
+                pass
+            except TranslationAborted:
+                raise
             except Exception as expl_err:
                 await sess.rollback()
-                log.warning(f"Explanation translation for Exam #{exam_id} failed (retried nightly): {expl_err}")
+                log.warning(f"Explanation translation for Exam #{exam_id} failed (left for the next run): {expl_err}")
 
             # 7. Finalize PipelineRun
             await self._update_run_status(
@@ -367,7 +408,7 @@ class QuestionTranslationService:
 
             log.info(f"✅ [TRANSLATION PIPELINE COMPLETE] Exam #{exam_id}: {total_added} translations added across {total_langs} languages.")
             added_expl = explanation_counts.get("explanations_added", 0) + explanation_counts.get("analyses_added", 0)
-            if total_added or added_expl:  # the nightly job checks every paper: only real work is logged
+            if total_added or added_expl:  # a run checks every paper it covers: only real work is logged
                 from app.services import exam_activity_service as activity
                 await activity.record(
                     "TRANSLATION_COMPLETED", stage="translation", status=activity.SUCCESS, exam=exam,
@@ -398,6 +439,19 @@ class QuestionTranslationService:
                 else:
                     async with managed_async_session() as sess:
                         return await _execute(sess)
+        except TranslationAborted as stop:
+            # Out of credit, bad key, the admin's Stop button or the run's budget: everything saved is
+            # kept and the paper is left as it is for the next run
+            log.warning(f"⏹️ [TRANSLATION STOPPED] Exam #{exam_id}: {stop.message}")
+            try:
+                async with managed_async_session() as err_sess:
+                    await self._update_run_status(
+                        err_sess, exam_id, "CANCELLED" if stop.code in ("stopped", "budget") else "FAILED",
+                        f"STOPPED_{stop.code.upper()}", 0.0, error_log=stop.message,
+                    )
+            except Exception:
+                pass
+            raise
         except Exception as e:
             log.error(f"❌ [TRANSLATION PIPELINE FAILED] Exam #{exam_id}: {e}", exc_info=True)
             try:
@@ -416,50 +470,11 @@ class QuestionTranslationService:
             from app.services import exam_activity_service as activity
             await activity.record(
                 "TRANSLATION_FAILED", stage="translation", status=activity.FAILED, exam_id=exam_id,
-                message=f"Translation failed: {str(e)[:400]} Saved translations are kept; the nightly job retries the rest.",
+                message=f"Translation failed: {str(e)[:400]} Saved translations are kept; the next translation run retries the rest.",
                 details={"error": f"{type(e).__name__}: {str(e)[:1500]}", "task_id": task_id},
             )
             raise e
 
-    async def reconcile_all_missing_translations(self) -> Dict[str, Any]:
-        """
-        Midnight automated maintenance task:
-        Scans all exams in the database, determines if any question, option,
-        or passage is missing translations in any active translation language, and backfills them.
-        """
-        if not getattr(self.settings, "ENABLE_TRANSLATION_PIPELINE", False):
-            logger.info("🚫 Translation pipeline is disabled. Skipping reconcile_all_missing_translations.")
-            return {"status": "DISABLED", "message": "Translation pipeline is disabled.", "exams_checked": 0}
 
-        logger.info("🌙 [MIDNIGHT RECONCILIATION] Starting automated check for missing translations across all exams...")
-
-        async def _reconcile(sess: AsyncSession):
-            stmt = select(Exam).order_by(col(Exam.id).desc())
-            res = await sess.exec(stmt)
-            exams = res.all()
-
-            results = []
-            total_added = 0
-            for exam in exams:
-                try:
-                    res_dict = await self.translate_exam(exam.id)
-                    results.append(res_dict)
-                    total_added += res_dict.get("translations_added", 0)
-                except Exception as err:
-                    logger.error(f"Reconciliation error on Exam #{exam.id}: {err}")
-                    results.append({"exam_id": exam.id, "status": "ERROR", "error": str(err)})
-
-            logger.info(
-                f"🌙 [MIDNIGHT RECONCILIATION COMPLETE] Checked {len(exams)} exams. Total missing translations added: {total_added}."
-            )
-            return {
-                "exams_checked": len(exams),
-                "total_translations_added": total_added,
-                "details": results,
-            }
-
-        if self.session is not None:
-            return await _reconcile(self.session)
-        else:
-            async with managed_async_session() as sess:
-                return await _reconcile(sess)
+class _SkipExplanations(Exception):
+    """Internal: the run asked for question texts only."""

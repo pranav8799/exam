@@ -28,7 +28,7 @@ For the next client call. Details per item are in [PRD_IMPLEMENTATION_PLAN.md](P
 | Milestones | Admin-managed (create, edit, switch off); 500 questions and 30-day streak on |
 | Weekly email | Student picks day and time; one-click unsubscribe |
 | Exam language | English by default; Hindi or Marathi chosen before a test or practice and kept for the session |
-| Explanations in Hindi / Marathi | Translated automatically after upload and nightly (needs working translation credentials in production) |
+| Explanations in Hindi / Marathi | Translated when an admin starts a translation run from Admin → Translations (since 21 Dec 2026 nothing translates automatically) |
 | Translation coverage | Admin view per paper and language, with "translate missing" |
 | Exam screen labels | Buttons, timer, palette, dialogs and solution headings in Hindi and Marathi |
 | Marking scheme | Asked for when an exam is uploaded and editable later from the QA screen; used for scores and reports. A change applies to new tests only |

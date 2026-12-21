@@ -27,6 +27,11 @@ _ENGLISH_WORD = re.compile(r"[a-z]{3,}")
 TRANSLATION_PIPELINE = "QUESTION_TRANSLATION"
 
 
+def is_english_copy(text: Optional[str], english: Optional[str]) -> bool:
+    """A Hindi/Marathi text that is the English unchanged and has English words: a failed translation."""
+    return bool(text) and text == english and bool(_ENGLISH_WORD.search(text))
+
+
 def _lang_key(lang: Any) -> str:
     return lang.value if hasattr(lang, "value") else str(lang)
 

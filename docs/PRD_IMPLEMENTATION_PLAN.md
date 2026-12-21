@@ -185,6 +185,7 @@ Client decision (17 Oct): English is the default for practice and exam simulatio
 - **Now:** `services/explanation_translation_service.py` translates each English explanation (solution, core concept, common mistake, option-by-option reasoning, traps, takeaways) and each option's analysis into Hindi and Marathi. It runs:
   - after a paper's questions are translated (`QuestionTranslationService.translate_exam`, triggered automatically after import);
   - in the nightly translation job, which backfills everything still missing. The first night after deploy translates all existing explanations.
+  - *Changed 21 Dec 2026:* the nightly job, the automatic translation after import and on-demand translation were removed. Explanations are translated only by a translation run started from Admin → Translations (see [ADMIN_PAPER_PIPELINE_GUIDE.md](ADMIN_PAPER_PIPELINE_GUIDE.md)).
 - **Safe by design:**
   - only missing rows are added; a reviewer's or admin's translation is never overwritten;
   - a failed translation saves nothing, so English shows and the next run retries;
@@ -200,6 +201,7 @@ Client decision (17 Oct): English is the default for practice and exam simulatio
   - Hindi and Marathi progress bars for questions, options, explanations and option analyses. Explanations and analyses are measured against what exists in English.
   - A table of papers, most missing first, with each paper's last translation run (running %, complete, last run failed).
   - **Translate missing** for one paper, and **Translate all missing**, which runs the same backfill as the nightly job. Starting a second run while one is running is refused.
+  - *Changed 21 Dec 2026:* replaced by a tracker with a funnel, per-paper remaining work, a cost estimate, a spending cap, live progress, Stop and run history (see [ADMIN_PAPER_PIPELINE_GUIDE.md](ADMIN_PAPER_PIPELINE_GUIDE.md), step 3).
 - An untranslated copy (Hindi/Marathi text still in English words) counts as missing. Numbers, sequences and formulas that legitimately stay the same count as translated.
 - Migration 066 adds the `admin.translations` permission row, and the `admin.milestones` row that Phase 4 missed, so custom roles can be granted both.
 

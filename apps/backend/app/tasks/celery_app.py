@@ -29,8 +29,10 @@ DEFAULT_QUEUE = "celery"
 # a translation batch before it returns.
 EXTRACTION_SOFT_TIME_LIMIT_SECONDS = 20 * 60
 EXTRACTION_TIME_LIMIT_SECONDS = 30 * 60
-TRANSLATION_SOFT_TIME_LIMIT_SECONDS = 50 * 60
-TRANSLATION_TIME_LIMIT_SECONDS = 60 * 60
+# A translation run (Admin -> Translations) covers many papers; past this it closes as "stopped" and the
+# admin starts another, which continues with what is still missing. Below the broker visibility timeout.
+TRANSLATION_SOFT_TIME_LIMIT_SECONDS = 100 * 60
+TRANSLATION_TIME_LIMIT_SECONDS = 110 * 60
 DEFAULT_TIME_LIMIT_SECONDS = 60 * 60
 
 # Redis hands a message to a worker again when it isn't acknowledged within this window. Messages
@@ -62,8 +64,7 @@ celery_app.conf.update(
     task_routes={
         "process_exam_pdf_task": {"queue": EXTRACTION_QUEUE},
         "sync_exam_s3_task": {"queue": EXTRACTION_QUEUE},
-        "translate_exam_questions_task": {"queue": TRANSLATION_QUEUE},
-        "reconcile_missing_translations_task": {"queue": TRANSLATION_QUEUE},
+        "translation_run_task": {"queue": TRANSLATION_QUEUE},
     },
     task_time_limit=DEFAULT_TIME_LIMIT_SECONDS,
     # Take one job at a time and acknowledge it when it ends: a busy worker no longer holds
@@ -116,3 +117,16 @@ def has_active_celery_workers(timeout: float = 0.2) -> bool:
         _worker_cache["status"] = False
         _worker_cache["expires_at"] = now + 2.0
         return False
+
+
+from celery.signals import worker_process_init  # noqa: E402
+
+
+@worker_process_init.connect
+def _start_central_log(**_kwargs):
+    """Each worker process saves its warnings, errors and key events in the central log (Admin -> Logs)."""
+    try:
+        from app.services.app_log_service import install
+        install()
+    except Exception as err:  # the worker must start even if the log cannot
+        print(f"Central log not started in this worker: {err}")
