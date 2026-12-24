@@ -3,8 +3,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { api, NotFoundError, type CurrentAffair } from '../../lib/api';
 import { breadcrumbLd } from '../../lib/jsonld';
-import { renderMarkdown } from '../../lib/markdown';
-import { SITE, absoluteUrl, excerpt, slugify } from '../../lib/site';
+import { SITE, absoluteUrl, slugify } from '../../lib/site';
 
 export const prerender = false;
 
@@ -26,8 +25,8 @@ const path = `/current-affairs/${affair.id}-${slugify(affair.title)}`;
 if (Astro.url.pathname !== path) return Astro.redirect(path, 301);
 
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
-const html = renderMarkdown(affair.content);
-const description = excerpt(affair.content);
+// Headline only: the full article is part of Plan 2 in the app
+const description = `${affair.title}${affair.topic ? ` (${affair.topic})` : ''}: daily current affairs for UPSC and State PSC exams on ExamPlanner.`.slice(0, 160);
 const crumbs = [
   { name: 'Home', path: '/' },
   { name: 'Current Affairs', path: '/current-affairs' },
@@ -62,12 +61,11 @@ const dateLabel = new Date(affair.date).toLocaleDateString('en-IN', { day: 'nume
       </div>
       <h1 class="section-heading" style="font-weight:800;color:var(--text-main);margin-bottom:8px">{affair.title}</h1>
       <p style="font-size:13px;color:var(--text-muted);margin:0 0 32px"><time datetime={affair.date}>{dateLabel}</time></p>
-      <article class="prose" set:html={html} />
-
-      <section class="mk-card" style="margin-top:48px;padding:28px;text-align:center">
-        <h2 style="font-size:20px;font-weight:800;color:var(--text-main);margin:0 0 8px">Turn current affairs into marks</h2>
-        <p style="color:var(--text-muted);margin:0 0 18px">Practise the PYQs this topic connects to, and track your accuracy by subject.</p>
-        <a href="/signup" class="btn btn-primary anim-glow touch-target" style="padding:14px 28px">Create free account</a>
+      <section class="mk-card" style="margin-top:16px;padding:28px;text-align:center">
+        <h2 style="font-size:20px;font-weight:800;color:var(--text-main);margin:0 0 8px">Read the full article with Plan 2</h2>
+        <p style="color:var(--text-muted);margin:0 0 18px">Daily current affairs, Prelims facts, Mains analysis and one-liners, linked to the PYQs they connect to.</p>
+        <a href="/pricing" class="btn btn-primary anim-glow touch-target" style="padding:14px 28px">See plans</a>
+        <p style="margin:12px 0 0;font-size:13px;color:var(--text-muted)">New here? <a href="/signup" style="color:var(--primary-red)">Create a free account</a></p>
       </section>
       <p style="margin-top:28px"><a href="/current-affairs" style="color:var(--primary-red)">← All current affairs</a></p>
     </div>

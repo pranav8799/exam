@@ -8,41 +8,54 @@ export const prerender = false;
 
 let plans: Plan[] = [];
 try {
-  plans = await api.plans();
+  // Paid plans only: the free account is described below and needs no plan row
+  plans = (await api.plans()).filter((p) => p.price_cents > 0);
 } catch (err) {
   console.error('pricing: could not load plans', err);
 }
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
 
-// Same list as the in-app pricing page: only features the app actually has today
-const FEATURES = [
-  'Unlimited PYQ practice across every uploaded paper',
-  'Full post-test analysis: subject, topic, time and answer-change insights',
-  'AI-written performance summary after every test',
-  'Bookmarks with full solutions and explanations',
-  'Study planner with daily and weekly targets',
-  'Projected rank and percentile from your test scores',
-  'Unlimited friend challenges',
+// Same lists as the in-app pricing page: only features the app actually has today
+const PLAN_FEATURES: Record<number, string[]> = {
+  1: [
+    'Unlimited PYQ Simulation: every uploaded paper',
+    'Unlimited Analyse & Practice PYQs',
+    'Full analytics and an AI-written summary after every test',
+    'Study Planner with daily and weekly targets',
+    'Challenges with friends',
+  ],
+  2: [
+    'Everything in Plan 1',
+    'Daily Current Affairs: news, Prelims facts, Mains analysis and one-liners',
+    'Current affairs linked to the PYQs they connect to',
+  ],
+};
+const FREE_FEATURES = [
+  '100 PYQ Simulation questions (one time)',
+  '25 Analyse & Practice questions (one time)',
+  'Analytics while your free questions last',
+  'Mistake Notebook and bookmarks',
 ];
+// Plan 1 or Plan 2, from the plan's metadata (set by the super admin)
+const levelOf = (p: Plan) => ([1, 2].includes(Number(p.metadata_json?.level)) ? Number(p.metadata_json?.level) : 2);
 
 const INTERVAL_LABEL: Record<string, string> = { MONTHLY: 'month', QUARTERLY: 'quarter', ANNUAL: 'year', YEARLY: 'year' };
 const intervalLabel = (p: Plan) => INTERVAL_LABEL[p.billing_interval.toUpperCase()] ?? p.billing_interval.toLowerCase();
 const price = (p: Plan) =>
   // Whole rupees print without paise; ₹9.99 stays ₹9.99 (the amount Cashfree will charge)
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: p.currency || 'INR', minimumFractionDigits: p.price_cents % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(p.price_cents / 100);
-// Plans can list their own features in metadata_json.features; otherwise paid plans show the Pro list
-// and free plans rely on their description (never advertise Pro features on a free tier).
+// Plans can list their own features in metadata_json.features; otherwise they show their level's list
 const featuresFor = (p: Plan) => {
   const own = p.metadata_json?.features;
   if (Array.isArray(own) && own.length) return own;
-  return p.price_cents > 0 ? FEATURES : [];
+  return PLAN_FEATURES[levelOf(p)];
 };
 
 const productLd = plans.length
   ? {
       '@context': 'https://schema.org',
       '@type': 'Product',
-      name: `${SITE.name} Pro`,
+      name: `${SITE.name} Plans`,
       description: 'PYQ-first exam preparation with mock tests, analytics and an adaptive study planner.',
       brand: { '@type': 'Brand', name: SITE.name },
       image: absoluteUrl('/icon-512.png'),
@@ -59,16 +72,16 @@ const productLd = plans.length
 ---
 
 <BaseLayout
-  title="Pricing – ExamPlanner Pro Plans for UPSC Preparation"
-  description="Compare ExamPlanner plans: unlimited UPSC PYQs, smart mock tests, mistake tracking and an adaptive study planner. Start free and upgrade when you're ready."
+  title="Pricing – ExamPlanner Plans for UPSC Preparation"
+  description="Compare ExamPlanner plans: unlimited UPSC PYQs, analytics, a study planner, challenges and daily current affairs. Start free with 125 questions."
   jsonLd={productLd}
 >
   <section class="landing-section-padding mk-page-hero" style="text-align:center">
     <div class="landing-container" style="max-width:760px">
       <div class="section-label" style="justify-content:center">Pricing</div>
-      <h1 class="section-heading" style="font-weight:800;color:var(--text-main);margin-bottom:12px">Unlock Your Full Potential with ExamPlanner Pro</h1>
+      <h1 class="section-heading" style="font-weight:800;color:var(--text-main);margin-bottom:12px">Choose your ExamPlanner plan</h1>
       <p class="section-subheading" style="color:var(--text-muted);margin:0 auto">
-        Start free with PYQ practice. Upgrade for unlimited mock tests, behavioural tracking and personalised study schedules.
+        Start free with 125 questions. Plan 1 adds unlimited practice, analytics, the study planner and challenges; Plan 2 adds daily current affairs.
       </p>
     </div>
   </section>
@@ -81,6 +94,15 @@ const productLd = plans.length
         </div>
       ) : (
         <div class="mk-plans">
+          <article class="mk-card mk-plan">
+            <h2 class="mk-plan-name">Free</h2>
+            <p class="mk-plan-desc">Try ExamPlanner with free questions. They're one-time and don't reset.</p>
+            <p class="mk-plan-price">₹0</p>
+            <ul>
+              {FREE_FEATURES.map((f) => <li>{f}</li>)}
+            </ul>
+            <a href="/signup" class="btn btn-ghost touch-target" style="width:100%;padding:14px">Start Free</a>
+          </article>
           {plans.map((p) => (
             <article class="mk-card mk-plan">
               <h2 class="mk-plan-name">{p.name}</h2>

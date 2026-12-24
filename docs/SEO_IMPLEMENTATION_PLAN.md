@@ -1,5 +1,11 @@
 # SEO Plan — ExamPlanner (rank for UPSC/NDA question & topic searches)
 
+> **Superseded in part (2026-12-23):** Part A below was written for the React SPA. The public site is now the
+> Astro app in `apps/marketing`, which renders HTML on the server, so the prerender container (A3),
+> `react-helmet-async` (A4) and the SPA `/practice/...` routes (A1) are no longer the plan. See
+> [SEO_QUESTION_PAGES_PLAN.md](SEO_QUESTION_PAGES_PLAN.md) for the current plan. Part B (keywords, off-page,
+> measurement) still applies.
+
 ## Context
 
 ExamPlanner (`apps/frontend` + `apps/backend`) currently has **zero SEO surface**: it's a pure client-side Vite/React SPA (`BrowserRouter`, no SSR), `index.html` ships one static `<title>` with no meta description/OG/canonical tags, and there is no `robots.txt` or `sitemap.xml` anywhere in the repo. Worse for the stated goal, there is **no crawlable, per-question URL** — question content only exists behind `/guest-exam?exam=...&topic=...` (query-param driven, not a stable link) or behind `ProtectedRoute`-gated pages like `/practice-exam` and `/exam/:examId` that require login.

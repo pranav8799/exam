@@ -20,23 +20,44 @@ import {
   type PaymentsConfig,
 } from '../services/paymentService';
 import { fetchCurrentUser } from '../services/authService';
+import { planLevel, storedUser } from '../utils/access';
 
 /** The signed-in student's plan, from the stored profile (refreshed from /auth/me when the app loads). */
-function currentPlan(): { isPro: boolean; endsAt: string | null } {
-  try {
-    const u = JSON.parse(localStorage.getItem('user') || '{}');
-    return { isPro: u.subscription_tier === 'PREMIUM', endsAt: u.subscription_ends_at || null };
-  } catch {
-    return { isPro: false, endsAt: null };
-  }
+function currentPlan(): { level: number; endsAt: string | null } {
+  const u: any = storedUser();
+  return { level: planLevel(u), endsAt: u?.subscription_ends_at || null };
 }
+
+/** Plan 1 or Plan 2, from the plan's metadata (set by the super admin). */
+function levelOf(plan: any): number {
+  const level = Number(plan?.metadata_json?.level);
+  return level === 1 || level === 2 ? level : 2;
+}
+
+const isYearly = (plan: any) => ['ANNUAL', 'YEARLY'].includes(String(plan.billing_interval).toUpperCase());
+
+/** What each plan includes: only features the app actually has. */
+const PLAN_FEATURES: Record<number, string[]> = {
+  1: [
+    'Unlimited PYQ Simulation: every uploaded paper',
+    'Unlimited Analyse & Practice PYQs',
+    'Full analytics and an AI-written summary after every test',
+    'Study Planner with daily and weekly targets',
+    'Challenges with friends',
+  ],
+  2: [
+    'Everything in Plan 1',
+    'Daily Current Affairs: news, Prelims facts, Mains analysis and one-liners',
+    'Current affairs linked to the PYQs they connect to',
+  ],
+};
 
 export function PricingPage() {
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
   const [searchParams, setSearchParams] = useSearchParams();
   // Bumped after a payment so the plan is re-read from the refreshed profile
   const [profileVersion, setProfileVersion] = useState(0);
-  const { isPro, endsAt } = React.useMemo(() => currentPlan(), [profileVersion]);
+  const { level: myLevel, endsAt } = React.useMemo(() => currentPlan(), [profileVersion]);
   const endsLabel = endsAt ? new Date(endsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   const [plans, setPlans] = useState<any[]>([]);
   const [loadingPlans, setLoadingPlans] = useState(true);
@@ -115,19 +136,18 @@ export function PricingPage() {
     setSearchParams(next, { replace: true });
   };
 
-  // Only features the app actually has today
-  const features = [
-    'Unlimited PYQ practice across every uploaded paper',
-    'Full post-test analysis: subject, topic, time and answer-change insights',
-    'AI-written performance summary after every test',
-    'Bookmarks with full solutions and explanations',
-    'Study planner with daily and weekly targets',
-    'Projected rank and percentile from your test scores',
-    'Unlimited friend challenges',
-  ];
+  // Yearly saving against paying monthly for a year, best across the plans
+  const yearlySaving = React.useMemo(() => {
+    let best = 0;
+    for (const y of plans.filter(isYearly)) {
+      const m = plans.find((p) => String(p.billing_interval).toUpperCase() === 'MONTHLY' && levelOf(p) === levelOf(y));
+      if (m && m.price_cents > 0) best = Math.max(best, Math.round((1 - y.price_cents / (m.price_cents * 12)) * 100));
+    }
+    return best;
+  }, [plans]);
 
   return (
-    <StudentLayout pageTitle="Pro Subscription">
+    <StudentLayout pageTitle="Plans">
       {/* Header Banner */}
       <section style={{
         marginBottom: 36, padding: '40px 32px', borderRadius: 'var(--radius)',
@@ -143,10 +163,10 @@ export function PricingPage() {
           </span>
         </div>
         <h1 style={{ fontSize: 36, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 12px 0', letterSpacing: '-0.02em' }}>
-          Unlock Your Full Potential with ExamPlanner Pro
+          Choose your ExamPlanner plan
         </h1>
         <p style={{ fontSize: 16, color: 'var(--text-muted)', margin: '0 auto', maxWidth: 600, lineHeight: 1.6 }}>
-          Unlimited PYQ practice, full post-test analysis and an AI-written summary after every test.
+          Plan 1 gives you unlimited PYQ practice, analytics, the study planner and challenges. Plan 2 adds daily current affairs.
         </p>
 
         {/* Billing Toggle */}
@@ -174,10 +194,12 @@ export function PricingPage() {
               boxShadow: billingCycle === 'annual' ? '0 4px 12px var(--shadow-color-accent)' : 'none'
             }}
           >
-            <span>Annual Plan</span>
-            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 'var(--radius)', backgroundColor: 'rgba(255,255,255,0.25)', color: '#FFF', fontWeight: 800 }}>
-              SAVE 50%
-            </span>
+            <span>Yearly</span>
+            {yearlySaving > 0 && (
+              <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 'var(--radius)', backgroundColor: billingCycle === 'annual' ? 'rgba(255,255,255,0.25)' : 'var(--accent-bg)', color: billingCycle === 'annual' ? '#FFF' : 'var(--accent-primary)', fontWeight: 800 }}>
+                SAVE UP TO {yearlySaving}%
+              </span>
+            )}
           </button>
         </div>
       </section>
@@ -196,14 +218,14 @@ export function PricingPage() {
           }}
         >
           {orderState.status === 'checking' && <><Loader2 size={16} className="animate-spin" /> Confirming your payment with Cashfree…</>}
-          {orderState.status === 'PAID' && <><CheckCircle2 size={16} /> <b>Payment received. Welcome to Pro!</b> All Pro features are unlocked.</>}
+          {orderState.status === 'PAID' && <><CheckCircle2 size={16} /> <b>Payment received.</b> Your plan's features are unlocked.</>}
           {orderState.status === 'CREATED' && (
             <>
               <AlertCircle size={16} /> Your payment isn't confirmed yet. If you completed it, check again in a minute.
               <button type="button" onClick={() => checkOrder(orderState.orderId)} style={{ marginLeft: 'auto', padding: '6px 12px', borderRadius: 'var(--radius)', border: '1px solid var(--border-default)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>Check again</button>
             </>
           )}
-          {orderState.status === 'FAILED' && <><AlertCircle size={16} /> The payment didn't go through and you weren't charged for Pro. You can try again below.</>}
+          {orderState.status === 'FAILED' && <><AlertCircle size={16} /> The payment didn't go through and you weren't charged. You can try again below.</>}
           {orderState.status === 'error' && <><AlertCircle size={16} /> {orderState.message}</>}
           {orderState.status !== 'checking' && (
             <button type="button" onClick={dismissOrder} aria-label="Dismiss" style={{ marginLeft: orderState.status === 'CREATED' ? 0 : 'auto', background: 'none', border: 'none', color: 'inherit', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>×</button>
@@ -212,7 +234,7 @@ export function PricingPage() {
       )}
 
       {/* Pricing Cards Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 28, maxWidth: 960, margin: '0 auto 40px auto' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: 24, maxWidth: 1080, margin: '0 auto 40px auto' }}>
 
         {/* Free Plan Card */}
         <div style={{
@@ -222,32 +244,34 @@ export function PricingPage() {
         }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12 }}>
-              Free Starter
+              Free
             </div>
             <div style={{ fontSize: 36, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 6 }}>
-              ₹0 <span style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-muted)' }}>/ forever</span>
+              ₹0
             </div>
             <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 24px 0' }}>
-              Basic access for beginners starting their prelims journey.
+              Try ExamPlanner with free questions. They're one-time and don't reset.
             </p>
 
             <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-secondary)' }}>
-                <Check size={18} color="var(--success-primary)" />
-                <span>20 questions a day across tests and practice</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-secondary)' }}>
-                <Check size={18} color="var(--success-primary)" />
-                <span>Start any paper, full-length included</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-secondary)' }}>
-                <Check size={18} color="var(--success-primary)" />
-                <span>Score, correct answers and explanations after every test</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-muted)', opacity: 0.6 }}>
-                <Lock size={16} />
-                <span>Post-test analysis and AI summary</span>
-              </div>
+              {[
+                '100 PYQ Simulation questions',
+                '25 Analyse & Practice questions',
+                'Analytics while your free questions last',
+                'Score, answers and explanations after every test',
+                'Mistake Notebook and bookmarks',
+              ].map((t) => (
+                <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-secondary)' }}>
+                  <Check size={18} color="var(--success-primary)" style={{ flexShrink: 0 }} />
+                  <span>{t}</span>
+                </div>
+              ))}
+              {['Study Planner and Challenges', 'Current Affairs'].map((t) => (
+                <div key={t} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'var(--text-muted)', opacity: 0.6 }}>
+                  <Lock size={16} style={{ flexShrink: 0 }} />
+                  <span>{t}</span>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -259,7 +283,7 @@ export function PricingPage() {
               cursor: 'not-allowed'
             }}
           >
-            {isPro ? 'Free plan' : 'Current Plan'}
+            {myLevel > 0 ? 'Free' : 'Current plan'}
           </button>
         </div>
 
@@ -269,9 +293,16 @@ export function PricingPage() {
         ) : (
           plans.filter(plan => {
             if (billingCycle === 'monthly' && plan.billing_interval.toUpperCase() !== 'MONTHLY') return false;
-            if (billingCycle === 'annual' && !['ANNUAL', 'YEARLY'].includes(plan.billing_interval.toUpperCase())) return false;
-            return true;
-          }).map((plan, index) => (
+            if (billingCycle === 'annual' && !isYearly(plan)) return false;
+            return plan.price_cents > 0;
+          }).sort((a, b) => levelOf(a) - levelOf(b)).map((plan, index) => {
+            const level = levelOf(plan);
+            const included = myLevel >= level;
+            const isMine = myLevel === level;
+            const monthly = plans.find((p) => String(p.billing_interval).toUpperCase() === 'MONTHLY' && levelOf(p) === level);
+            const perMonth = isYearly(plan) ? Math.round(plan.price_cents / 100 / 12) : null;
+            const saving = isYearly(plan) && monthly?.price_cents ? monthly.price_cents * 12 - plan.price_cents : 0;
+            return (
             <div key={plan.id} style={{
               backgroundColor: 'var(--bg-card)', padding: 32, borderRadius: 'var(--radius)',
               border: index === 0 ? '2px solid var(--accent-primary)' : '1px solid var(--border-default)', 
@@ -287,7 +318,7 @@ export function PricingPage() {
                   borderRadius: 'var(--radius)', display: 'flex', alignItems: 'center', gap: 6
                 }}>
                   <Star size={13} fill="var(--accent-primary)" color="var(--accent-primary)" />
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-primary)' }}>MOST POPULAR</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent-primary)' }}>{level === 2 ? 'EVERYTHING' : 'MOST POPULAR'}</span>
                 </div>
               )}
 
@@ -296,15 +327,17 @@ export function PricingPage() {
                   {plan.name}
                 </div>
                 <div style={{ fontSize: 40, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 4 }}>
-                  {plan.currency === 'INR' ? '₹' : plan.currency}{plan.price_cents / 100}
-                  <span style={{ fontSize: 16, fontWeight: 500, color: 'var(--text-muted)' }}>/ {plan.billing_interval.toLowerCase()}</span>
+                  {plan.currency === 'INR' ? '₹' : plan.currency}{(plan.price_cents / 100).toLocaleString('en-IN')}
+                  <span style={{ fontSize: 16, fontWeight: 500, color: 'var(--text-muted)' }}>/ {isYearly(plan) ? 'year' : 'month'}</span>
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--success-primary)', fontWeight: 600, marginBottom: 20 }}>
-                  Billed {plan.billing_interval.toLowerCase()}
+                  {perMonth != null
+                    ? `About ₹${perMonth}/month${saving > 0 ? `, save ₹${(saving / 100).toLocaleString('en-IN')} a year` : ''}`
+                    : 'Billed monthly'}
                 </div>
 
                 <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  {features.map((feat, idx) => (
+                  {(PLAN_FEATURES[level] || PLAN_FEATURES[2]).map((feat, idx) => (
                     <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 14, color: 'var(--text-primary)' }}>
                       <CheckCircle2 size={18} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
                       <span>{feat}</span>
@@ -313,7 +346,7 @@ export function PricingPage() {
                 </div>
               </div>
 
-              {isPro ? (
+              {included ? (
                 <div
                   data-testid="pro-active"
                   style={{
@@ -322,7 +355,7 @@ export function PricingPage() {
                   }}
                 >
                   <CheckCircle2 size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                  You're on Pro{endsLabel ? ` until ${endsLabel}` : ''}
+                  {isMine ? `You're on ${plan.name}${endsLabel ? ` until ${endsLabel}` : ''}` : 'Included in your plan'}
                 </div>
               ) : (
               payConfig?.enabled ? (
@@ -359,7 +392,7 @@ export function PricingPage() {
                     }}
                   >
                     {busyPlan === plan.plan_code ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}
-                    <span>{busyPlan === plan.plan_code ? 'Opening secure checkout…' : `Subscribe – ${plan.currency === 'INR' ? '₹' : plan.currency}${plan.price_cents / 100}`}</span>
+                    <span>{busyPlan === plan.plan_code ? 'Opening secure checkout…' : `${myLevel === 1 && level === 2 ? 'Upgrade' : 'Subscribe'} – ${plan.currency === 'INR' ? '₹' : plan.currency}${(plan.price_cents / 100).toLocaleString('en-IN')}`}</span>
                   </button>
                   {payError?.plan === plan.plan_code && (
                     <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: '#B91C1C', textAlign: 'center' }}>{payError?.message}</p>
@@ -395,7 +428,8 @@ export function PricingPage() {
               )
               )}
             </div>
-          ))
+            );
+          })
         )}
 
       </div>

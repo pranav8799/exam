@@ -53,11 +53,12 @@ class UserOut(BaseModel):
     phone: Optional[str] = None
     subscription_ends_at: Optional[datetime] = None
     subscription_days_remaining: Optional[int] = None
-    # True when every Pro feature is open: Premium, or the free trial after sign-up (students only)
+    # True on a paid plan (Plan 1 or Plan 2), and for staff
     has_full_access: Optional[bool] = None
-    trial_active: Optional[bool] = None
-    trial_ends_at: Optional[datetime] = None
-    trial_days_remaining: Optional[int] = None
+    # 0 = free, 1 = Plan 1, 2 = Plan 2 (staff: 2). Plan 2 adds current affairs.
+    plan_level: Optional[int] = None
+    # Analytics is open: a paid plan, or a free student with free questions left
+    analytics_unlocked: Optional[bool] = None
     # Admin panel sections this admin may use; None means unrestricted.
     admin_permissions: Optional[list[str]] = None
     # Exam-preparation details the student saved on their profile.

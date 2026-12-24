@@ -1639,7 +1639,7 @@ export function MockSelectionPage() {
             flex: 'none',
           }}
         >
-          <Crown size={15} /> Explore PRO
+          <Crown size={15} /> See plans
         </Link>
       </section>
 

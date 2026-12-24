@@ -18,7 +18,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'joined', label: 'Joined from a link' },
 ];
 
-// Challenges are a Pro feature (Premium or the free trial; see ProGate), with no per-user cap.
+// Challenges are a paid feature (Plan 1 or Plan 2; see ProGate), with no per-user cap.
 function isPremiumUser(): boolean {
   return hasFullAccess();
 }

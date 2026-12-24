@@ -731,11 +731,11 @@ class ExamSessionService:
         }
 
     async def _answer_quota(self, user_id: int) -> Optional[int]:
-        """Answers the user may still give today under the free plan; None when unlimited."""
-        from app.services.free_plan import remaining_today
+        """Free test answers the user has left (one-time, never resets); None with a paid plan."""
+        from app.services.free_plan import TESTS, remaining
 
         user = await self.session.get(User, user_id)
-        return await remaining_today(self.session, user) if user else None
+        return await remaining(self.session, user, TESTS) if user else None
 
     async def save_response(
         self, attempt_id: int | str, user_id: int, req: SaveResponseRequest
@@ -803,14 +803,14 @@ class ExamSessionService:
 
         prev_opt_id = resp.selected_option_id
 
-        # A question counts toward the free plan's daily limit the first time it's answered;
+        # A question counts toward the free test questions the first time it's answered;
         # changing or re-giving an answer later is free.
         is_new_answer = req.selected_option_id is not None and resp.selected_option_id is None and resp.answered_at is None
         if is_new_answer:
             remaining = await self._answer_quota(user_id)
             if remaining is not None and remaining <= 0:
-                from app.services.free_plan import daily_limit_error
-                raise daily_limit_error()
+                from app.services.free_plan import TESTS, quota_error
+                raise quota_error(TESTS)
 
         # Update options and tracking
         if req.selected_option_id is not None:
@@ -1746,7 +1746,7 @@ class ExamSessionService:
                         responses.append(resp)
                         resp_by_qid[q_id] = resp
                     if opt_id and resp.selected_option_id is None and resp.answered_at is None:
-                        # A new answer at submit time still counts toward the free plan's daily limit
+                        # A new answer at submit time still counts toward the free test questions
                         if not submit_quota_loaded:
                             submit_quota, submit_quota_loaded = await self._answer_quota(user_id), True
                         if submit_quota is not None:
@@ -2021,6 +2021,8 @@ class ExamSessionService:
                 meta_col.op("->>")("subtopic_name").label("subtopic_name"),
                 meta_col.op("->>")("traceable_exam_name").label("traceable_exam_name"),
                 meta_col.op("->")("metadata").op("->")("exam_attempt").op("->>")("exam_name").label("meta_exam_name"),
+                # The title the post-submission report saved (e.g. 'Guest Practice: Biology (6 Questions)')
+                meta_col.op("->>")("exam_name").label("report_exam_name"),
             )
             .where(*filters)
             .order_by(col(ExamAttempt.created_at).desc(), col(ExamAttempt.id).desc())
@@ -2054,7 +2056,7 @@ class ExamSessionService:
             else:
                 name_str = exam_names_by_id.get(att.exam_id) or "Full Paper Mock"
 
-            resolved_title = att.traceable_exam_name or att.meta_exam_name or name_str
+            resolved_title = att.traceable_exam_name or att.meta_exam_name or att.report_exam_name or name_str
 
             items.append({
                 "attempt_id": str(att.id),
@@ -2517,7 +2519,7 @@ class ExamSessionService:
 
             recent_attempts.append({
                 "id": str(a.id),
-                "examName": meta.get("traceable_exam_name") or exam_display,
+                "examName": meta.get("traceable_exam_name") or meta.get("exam_name") or exam_display,
                 "targetExam": meta.get("target_exam", "UPSC CSE"),
                 "targetYear": meta.get("target_year", "Target 2026"),
                 "topicName": topic_desc,

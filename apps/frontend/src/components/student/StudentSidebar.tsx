@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { prefetchRoute } from '../../utils/routePrefetch';
-import { hasFullAccess, trialDaysLeft } from '../../utils/access';
+import { analyticsUnlocked, planLevel } from '../../utils/access';
 
 interface StudentSidebarProps {
   user?: any;
@@ -67,10 +67,10 @@ export function StudentSidebar({
     { icon: LayoutDashboard, label: 'Dashboard', to: '/dashboard' },
     { icon: BookOpen, label: 'PYQs Simulation', to: '/pyq' },
     { icon: Brain, label: 'Analyse & Practice PYQs', to: '/mocks' },
-    { icon: Calendar, label: 'Study Planner', to: '/study-planner', pro: true },
-    { icon: Swords, label: 'Challenges', to: '/challenges', pro: true },
-    { icon: BarChart2, label: 'Analytics', to: '/analytics' },
-    { icon: Globe, label: 'Current Affairs', to: '/learn/current-affairs' },
+    { icon: Calendar, label: 'Study Planner', to: '/study-planner', minLevel: 1 },
+    { icon: Swords, label: 'Challenges', to: '/challenges', minLevel: 1 },
+    { icon: BarChart2, label: 'Analytics', to: '/analytics', analytics: true },
+    { icon: Globe, label: 'Current Affairs', to: '/learn/current-affairs', minLevel: 2 },
     { icon: Bell, label: 'Announcements', to: '/notifications' },
     { icon: Bookmark, label: 'Bookmarks', to: '/bookmarks' },
     { icon: NotebookPen, label: 'Mistake Notebook', to: '/mistakes' },
@@ -82,13 +82,15 @@ export function StudentSidebar({
   ];
 
   const isCollapsedDesktop = collapsed && !isMobile;
-  // Pro features (planner, challenges) show a lock once the free trial is over and there is no Pro plan
-  const fullAccess = hasFullAccess(user);
-  const trialLeft = trialDaysLeft(user);
+  // Paid features show a lock: planner and challenges need Plan 1, current affairs Plan 2, and analytics
+  // locks once a free student has used all their free questions
+  const level = planLevel(user);
+  const analyticsOpen = analyticsUnlocked(user);
 
-  const renderNavItem = (item: { icon: any; label: string; to: string; pro?: boolean }) => {
+  const renderNavItem = (item: { icon: any; label: string; to: string; minLevel?: number; analytics?: boolean }) => {
     const isActive = currentPath === item.to;
     const Icon = item.icon;
+    const locked = (item.minLevel != null && level < item.minLevel) || (item.analytics && !analyticsOpen);
 
     return (
       <Link
@@ -135,10 +137,10 @@ export function StudentSidebar({
           style={{ flexShrink: 0 }}
         />
         {!isCollapsedDesktop && <span>{item.label}</span>}
-        {item.pro && !fullAccess && (
+        {locked && (
           <Lock
             size={13}
-            aria-label="Pro feature"
+            aria-label={item.minLevel === 2 ? 'Plan 2 feature' : 'Paid plan feature'}
             color="#F2B623"
             style={isCollapsedDesktop ? { position: 'absolute', top: 6, right: 8 } : { marginLeft: 'auto', flexShrink: 0 }}
           />
@@ -255,8 +257,8 @@ export function StudentSidebar({
           </div>
         </nav>
 
-        {/* Upgrade to PRO Box preserved at bottom — hidden for students already on Premium */}
-        {!isCollapsedDesktop && user?.subscription_tier !== 'PREMIUM' && (
+        {/* Upgrade box at the bottom: free students, and Plan 1 students (Plan 2 adds current affairs) */}
+        {!isCollapsedDesktop && level < 2 && (
           <div style={{ padding: 12 }}>
             <div
               style={{
@@ -278,7 +280,7 @@ export function StudentSidebar({
                   marginBottom: 6,
                 }}
               >
-                <Crown size={16} /> {trialLeft != null ? `Free trial: ${trialLeft} ${trialLeft === 1 ? 'day' : 'days'} left` : 'Upgrade to PRO'}
+                <Crown size={16} /> {level === 1 ? 'Upgrade to Plan 2' : 'Subscribe'}
               </div>
               <p
                 style={{
@@ -288,9 +290,9 @@ export function StudentSidebar({
                   lineHeight: 1.4,
                 }}
               >
-                {trialLeft != null
-                  ? 'You have every Pro feature during your trial. Upgrade to keep them afterwards.'
-                  : 'Unlock the study planner, challenges, detailed analytics and unlimited practice.'}
+                {level === 1
+                  ? 'Add current affairs to everything you have on Plan 1.'
+                  : 'Unlimited practice, analytics, the study planner and challenges. Plan 2 adds current affairs.'}
               </p>
               <Link
                 to="/billing"
@@ -310,7 +312,7 @@ export function StudentSidebar({
                   minHeight: 44 /* Touch target */,
                 }}
               >
-                Explore PRO &rarr;
+                See plans &rarr;
               </Link>
             </div>
           </div>

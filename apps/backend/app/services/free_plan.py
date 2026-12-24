@@ -1,15 +1,21 @@
-"""Free plan limits: 20 answered questions per day, no post-test summary or analysis, and no study planner,
-challenges or mistake notebook.
+"""Plans and what each one opens.
 
-New students get a free trial first: every Pro feature for the number of days admins set (site_settings).
+Free (signed in, no paid plan): one-time free questions that never reset:
+  - 100 answers in tests (PYQ Simulation: ExamQuestionResponse.answered_at, set the first time a question in
+    an attempt is answered; changing that answer later is free),
+  - 25 answers on the practice page (Analyse & Practice PYQs: PracticeAnswer rows; answering the same question
+    again the same day is free).
+  Analytics (post-test analysis, AI summary, skill reports) is open while any free question is left, and locks
+  once both are used up. The study planner, challenges and current affairs are paid features.
+Plan 1: unlimited questions, analytics, study planner, challenges.
+Plan 2: everything in Plan 1, plus current affairs.
 
-A "day" is the calendar day in India (IST), resetting at midnight. Answers count from tests
-(ExamQuestionResponse.answered_at, set the first time a question is answered) and from the practice
-page (PracticeAnswer rows). Re-answering or changing an answer to a question already counted is free.
-Premium students and staff are never limited.
+A plan's level is `metadata_json["level"]` (1 or 2) on SubscriptionPlan. Plans created before the two-plan
+model have no level and count as Plan 2, so earlier Pro subscribers keep every feature they paid for.
+Staff are never limited. There is no free trial.
 """
 from datetime import datetime, time, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, status
 from sqlmodel import col, func, select
@@ -17,11 +23,20 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.db.models.user import SubscriptionTier, User, UserRole
 
-FREE_DAILY_QUESTION_LIMIT = 20
+FREE_TEST_QUESTION_LIMIT = 100      # PYQ Simulation (tests)
+FREE_PRACTICE_QUESTION_LIMIT = 25   # Analyse & Practice PYQs (practice page)
+
+PLAN_FREE, PLAN_1, PLAN_2 = 0, 1, 2
+LEGACY_PLAN_LEVEL = PLAN_2
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
-DAILY_LIMIT_CODE = "FREE_DAILY_LIMIT_REACHED"
+QUOTA_CODE = "FREE_QUOTA_REACHED"
 ANALYSIS_LOCKED_CODE = "FREE_PLAN_ANALYSIS_LOCKED"
+CURRENT_AFFAIRS_LOCKED_CODE = "PLAN2_CURRENT_AFFAIRS"
+
+TESTS, PRACTICE = "tests", "practice"
+_LIMITS = {TESTS: FREE_TEST_QUESTION_LIMIT, PRACTICE: FREE_PRACTICE_QUESTION_LIMIT}
 
 
 def ist_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
@@ -31,105 +46,116 @@ def ist_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
-def _aware(dt: datetime | str | None) -> datetime | None:
-    """UTC-aware datetime; the auth cache may hand back created_at as an ISO string."""
-    if isinstance(dt, str):
-        try:
-            dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
-        except ValueError:
-            return None
-    if not isinstance(dt, datetime):
-        return None
+def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-async def trial_info(session: AsyncSession, user: User) -> Dict[str, Any]:
-    """The free trial: every Pro feature for `free_trial_days` (admin setting) after the student signs up.
+def plan_level_of(plan: Any) -> int:
+    """Level a subscription plan opens: 1 or 2 from its metadata; older plans without one count as Plan 2."""
+    meta = getattr(plan, "metadata_json", None) or {}
+    try:
+        level = int(meta.get("level"))
+    except (TypeError, ValueError):
+        return LEGACY_PLAN_LEVEL
+    return level if level in (PLAN_1, PLAN_2) else LEGACY_PLAN_LEVEL
 
-    {"days": n, "active": bool, "ends_at": iso or None, "days_remaining": int or None}
-    Only students have a trial; 0 days means no trial.
-    """
-    from app.services.site_settings_service import SiteSettingsService
 
-    days = await SiteSettingsService(session).get_free_trial_days()
-    created = _aware(getattr(user, "created_at", None))
-    if user.role != UserRole.STUDENT or days <= 0 or created is None:
-        return {"days": days, "active": False, "ends_at": None, "days_remaining": None}
-    ends_at = created + timedelta(days=days)
+async def plan_level(session: AsyncSession, user: User) -> int:
+    """0 = free, 1 = Plan 1, 2 = Plan 2. Staff get everything."""
+    if user.role != UserRole.STUDENT:
+        return PLAN_2
+    from app.services.user_service import get_subscription_tier
+
+    if await get_subscription_tier(session, user.id) != SubscriptionTier.PREMIUM.value:
+        return PLAN_FREE
+
+    from app.db.models.subscription import SubscriptionPlan, SubscriptionStatus, UserSubscription
+
+    rows = (await session.exec(
+        select(SubscriptionPlan, UserSubscription.current_period_end)
+        .join(UserSubscription, col(UserSubscription.plan_id) == col(SubscriptionPlan.id))
+        .where(UserSubscription.user_id == user.id, UserSubscription.status == SubscriptionStatus.ACTIVE)
+    )).all()
+    if not rows:
+        # Premium on the profile without a subscription row (older grants): keep full access
+        return LEGACY_PLAN_LEVEL
     now = datetime.now(timezone.utc)
-    active = now < ends_at
-    # Whole days left, counting today: ends in 3h -> 1, in 6.5 days -> 7
-    remaining = max(0, -(-(ends_at - now) // timedelta(days=1))) if active else 0
-    return {"days": days, "active": active, "ends_at": ends_at.isoformat(), "days_remaining": remaining}
+    running = [plan for plan, end in rows if end is not None and _aware(end) > now]
+    # Only ended ones left: the daily expiry job will move the student to Free; until then keep their plan
+    return max(plan_level_of(p) for p in (running or [plan for plan, _ in rows]))
 
 
 async def is_limited(session: AsyncSession, user: User) -> bool:
-    """True for students on the free plan; Premium students, students in their free trial and staff have no limits."""
-    if user.role != UserRole.STUDENT:
-        return False
-    from app.services.user_service import get_subscription_tier
-
-    if await get_subscription_tier(session, user.id) == SubscriptionTier.PREMIUM.value:
-        return False
-    return not (await trial_info(session, user))["active"]
+    """True for students without a paid plan (they have only the free questions)."""
+    return await plan_level(session, user) == PLAN_FREE
 
 
-async def answered_today(session: AsyncSession, user_id: int) -> int:
-    """Questions answered today (IST) in tests and on the practice page."""
+async def has_current_affairs(session: AsyncSession, user: User) -> bool:
+    return await plan_level(session, user) >= PLAN_2
+
+
+async def _answered(session: AsyncSession, user_id: int, bucket: str) -> int:
+    """Answers counted toward a free bucket, all time."""
     from app.db.models.analytics import ExamAttempt, ExamQuestionResponse, PracticeAnswer
 
-    start, end = ist_day_bounds()
-    in_tests = (await session.exec(
-        select(func.count(ExamQuestionResponse.id))
-        .join(ExamAttempt, col(ExamQuestionResponse.attempt_id) == col(ExamAttempt.id))
-        .where(
-            ExamAttempt.user_id == user_id,
-            col(ExamQuestionResponse.answered_at) >= start,
-            col(ExamQuestionResponse.answered_at) < end,
+    if bucket == TESTS:
+        stmt = (
+            select(func.count(ExamQuestionResponse.id))
+            .join(ExamAttempt, col(ExamQuestionResponse.attempt_id) == col(ExamAttempt.id))
+            .where(ExamAttempt.user_id == user_id, col(ExamQuestionResponse.answered_at).is_not(None))
         )
-    )).one()
-    in_practice = (await session.exec(
-        select(func.count(PracticeAnswer.id)).where(
-            PracticeAnswer.user_id == user_id,
-            col(PracticeAnswer.answered_at) >= start,
-            col(PracticeAnswer.answered_at) < end,
-        )
-    )).one()
-    return int(in_tests or 0) + int(in_practice or 0)
+    else:
+        stmt = select(func.count(PracticeAnswer.id)).where(PracticeAnswer.user_id == user_id)
+    return int((await session.exec(stmt)).one() or 0)
 
 
-async def daily_usage(session: AsyncSession, user: User) -> Dict[str, Any]:
-    """{limited, limit, used, remaining, resets_at}; limit/remaining are None when there is no limit."""
-    _, resets_at = ist_day_bounds()
+async def remaining(session: AsyncSession, user: User, bucket: str) -> Optional[int]:
+    """Free answers left in a bucket (TESTS or PRACTICE); None when the user has a paid plan."""
     if not await is_limited(session, user):
-        return {"limited": False, "limit": None, "used": None, "remaining": None, "resets_at": resets_at.isoformat()}
-    used = await answered_today(session, user.id)
+        return None
+    return max(0, _LIMITS[bucket] - await _answered(session, user.id, bucket))
+
+
+async def free_usage(session: AsyncSession, user: User) -> Dict[str, Any]:
+    """What a student has left. `analytics` is True while analytics is open to them.
+
+    {"limited", "plan_level", "analytics", "tests": {limit, used, remaining} | None, "practice": {...} | None}
+    """
+    level = await plan_level(session, user)
+    if level != PLAN_FREE:
+        return {"limited": False, "plan_level": level, "analytics": True, "tests": None, "practice": None}
+    buckets = {}
+    for bucket, limit in _LIMITS.items():
+        used = await _answered(session, user.id, bucket)
+        buckets[bucket] = {"limit": limit, "used": used, "remaining": max(0, limit - used)}
     return {
         "limited": True,
-        "limit": FREE_DAILY_QUESTION_LIMIT,
-        "used": used,
-        "remaining": max(0, FREE_DAILY_QUESTION_LIMIT - used),
-        "resets_at": resets_at.isoformat(),
+        "plan_level": PLAN_FREE,
+        "analytics": any(b["remaining"] > 0 for b in buckets.values()),
+        **buckets,
     }
 
 
-async def remaining_today(session: AsyncSession, user: User) -> int | None:
-    """Answers the user may still give today; None when unlimited."""
+async def has_analytics(session: AsyncSession, user: User) -> bool:
+    """Paid plans and staff always; free students while any free question is left."""
     if not await is_limited(session, user):
-        return None
-    return max(0, FREE_DAILY_QUESTION_LIMIT - await answered_today(session, user.id))
+        return True
+    for bucket, limit in _LIMITS.items():
+        if await _answered(session, user.id, bucket) < limit:
+            return True
+    return False
 
 
-def daily_limit_error() -> HTTPException:
-    _, resets_at = ist_day_bounds()
+def quota_error(bucket: str) -> HTTPException:
+    where = "PYQ Simulation" if bucket == TESTS else "Analyse & Practice"
+    limit = _LIMITS[bucket]
     return HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail={
-            "code": DAILY_LIMIT_CODE,
-            "message": f"The free plan includes {FREE_DAILY_QUESTION_LIMIT} questions a day. "
-                       "Upgrade to Pro for unlimited practice, or continue tomorrow.",
-            "limit": FREE_DAILY_QUESTION_LIMIT,
-            "resets_at": resets_at.isoformat(),
+            "code": QUOTA_CODE,
+            "bucket": bucket,
+            "limit": limit,
+            "message": f"You've used your {limit} free {where} questions. Subscribe to keep practising.",
         },
     )
 
@@ -139,6 +165,14 @@ def analysis_locked_error() -> HTTPException:
         status_code=status.HTTP_403_FORBIDDEN,
         detail={
             "code": ANALYSIS_LOCKED_CODE,
-            "message": "Detailed analysis is part of Pro. Your score, answers and explanations stay free.",
+            "message": "You've used all your free questions, so analytics is locked. Subscribe to unlock it. "
+                       "Your score, answers and explanations stay free.",
         },
+    )
+
+
+def current_affairs_locked_error() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": CURRENT_AFFAIRS_LOCKED_CODE, "message": "Current affairs is part of Plan 2."},
     )

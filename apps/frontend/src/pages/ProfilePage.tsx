@@ -479,7 +479,7 @@ export function ProfilePage() {
             }}
           >
             <Zap size={16} />
-            <span>Upgrade to Pro Plan</span>
+            <span>See plans</span>
           </Link>
         )}
       </div>
@@ -1084,13 +1084,13 @@ export function ProfilePage() {
                   Current Subscription Plan
                 </div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span>{isPro ? (user.subscription_plan_name || 'Pro Plan') : 'Free Starter Plan'}</span>
+                  <span>{isPro ? (user.subscription_plan_name || 'Paid plan') : 'Free'}</span>
                   {isPro && <Star size={16} fill="#60a5fa" color="#60a5fa" />}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
                   {isPro && user.subscription_ends_at 
                     ? `Renews automatically on ${new Date(user.subscription_ends_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}` 
-                    : 'Basic free access with 10 PYQs / day limit'}
+                    : '100 PYQ Simulation and 25 Analyse & Practice questions, one time'}
                 </div>
               </div>
 
@@ -1108,7 +1108,7 @@ export function ProfilePage() {
                     boxShadow: '0 4px 14px rgba(var(--primary-red-rgb), 0.4)'
                   }}
                 >
-                  Upgrade to Pro
+                  See plans
                 </Link>
               ) : (
                 <button

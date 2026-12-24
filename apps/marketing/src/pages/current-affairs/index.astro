@@ -3,7 +3,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { api, type CurrentAffairPage } from '../../lib/api';
 import { breadcrumbLd } from '../../lib/jsonld';
-import { excerpt, slugify } from '../../lib/site';
+import { slugify } from '../../lib/site';
 
 export const prerender = false;
 
@@ -55,7 +55,6 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numer
                 {a.topic && <span>· {a.topic}</span>}
               </div>
               <h2><a href={`/current-affairs/${a.id}-${slugify(a.title)}`}>{a.title}</a></h2>
-              <p>{excerpt(a.content, 180)}</p>
             </li>
           ))}
         </ul>

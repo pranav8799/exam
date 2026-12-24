@@ -632,7 +632,7 @@ export async function getUserCumulativeAggregateReport(userId?: number | string)
       headers: getAuthHeaders(),
     });
     if (response.status === 403) {
-      // Free plan: the all-tests analysis is part of Pro
+      // Free questions used up: the all-tests analysis is locked
       const body = await response.json().catch(() => null);
       if (body?.detail?.code === 'FREE_PLAN_ANALYSIS_LOCKED') return { analysis_locked: true };
     }

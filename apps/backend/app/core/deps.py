@@ -573,11 +573,11 @@ ADMIN_SECTION_PERMISSIONS = {
     "admin.notifications": "Notifications",
     "admin.milestones": "Milestones",
     "admin.translations": "Translations",
-    "admin.logs": "Logs",
     "admin.testimonials": "Testimonial Approvals",
     "admin.analytics": "Reports & Analytics",
     "admin.theme": "Theme",
     "admin.similar_questions": "Similar Questions",
+    "admin.logs": "Logs",
 }
 
 
@@ -646,8 +646,8 @@ def require_admin_section_or_permission(section_key: str, permission_key: str):
 
 
 def require_pro_feature(code: str, message: str):
-    """Dependency for a whole Pro feature (study planner, challenges): Premium students, students in their
-    free trial and staff pass; free students get 403 {"code": code, "message": message}."""
+    """Dependency for a paid feature (study planner, challenges): students on Plan 1 or Plan 2 and staff
+    pass; free students get 403 {"code": code, "message": message}."""
 
     async def checker(
         current_user: User = Depends(get_current_user),
@@ -666,12 +666,23 @@ def require_pro_feature(code: str, message: str):
 
 
 CHALLENGES_LOCKED_CODE = "PRO_CHALLENGES"
-require_challenges_access = require_pro_feature(CHALLENGES_LOCKED_CODE, "Challenges are part of Pro.")
+require_challenges_access = require_pro_feature(CHALLENGES_LOCKED_CODE, "Challenges are part of Plan 1 and Plan 2.")
+
+
+async def require_current_affairs(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> User:
+    """Current affairs in the app: Plan 2 students and staff. (The public site shows headlines only.)"""
+    from app.services import free_plan
+
+    if not await free_plan.has_current_affairs(session, current_user):
+        raise free_plan.current_affairs_locked_error()
+    return current_user
 
 
 async def require_challenge_quota(
     current_user: User = Depends(require_challenges_access),
 ) -> User:
-    """Gates challenge creation. Challenges are a Pro feature (Premium or the free trial), with no
-    per-user cap; the free plan's old 5-challenge allowance is gone with the free plan's access."""
+    """Gates challenge creation. Challenges are a paid feature (Plan 1 or Plan 2), with no per-user cap."""
     return current_user

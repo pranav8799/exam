@@ -12,6 +12,7 @@ import {
   sectionLabel,
   SavedCurrentAffair,
 } from '../services/currentAffairsService';
+import { hasCurrentAffairs } from '../utils/access';
 
 /** Which section a saved current-affairs item came from: colours match the Current Affairs page. */
 const SECTION_BADGE: Record<string, { bg: string; fg: string }> = {
@@ -589,13 +590,15 @@ function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolea
 export function BookmarksPage(): React.ReactElement {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab: BookmarkTab = searchParams.get('tab') === 'current-affairs' ? 'current-affairs' : 'questions';
+  // Saved current affairs are part of Plan 2, like the articles themselves
+  const showCurrentAffairs = hasCurrentAffairs();
+  const activeTab: BookmarkTab = showCurrentAffairs && searchParams.get('tab') === 'current-affairs' ? 'current-affairs' : 'questions';
   const setActiveTab = (next: BookmarkTab) => setSearchParams(next === 'questions' ? {} : { tab: next }, { replace: true });
   const [caCount, setCaCount] = useState<number | null>(null);
   useEffect(() => {
     // Show the count on the tab before the student opens it.
-    fetchCurrentAffairBookmarks().then((rows) => setCaCount(rows.length)).catch(() => undefined);
-  }, []);
+    if (showCurrentAffairs) fetchCurrentAffairBookmarks().then((rows) => setCaCount(rows.length)).catch(() => undefined);
+  }, [showCurrentAffairs]);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -828,7 +831,7 @@ export function BookmarksPage(): React.ReactElement {
           {([
             { id: 'questions' as const, label: 'Questions', icon: <FileQuestion size={15} />, count: total },
             { id: 'current-affairs' as const, label: 'Current Affairs', icon: <Newspaper size={15} />, count: caCount },
-          ]).map((tab) => {
+          ]).filter((tab) => showCurrentAffairs || tab.id !== 'current-affairs').map((tab) => {
             const selected = activeTab === tab.id;
             return (
               <button

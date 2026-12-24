@@ -103,8 +103,8 @@ async def _seed(session: AsyncSession):
         ExamQuestionResponse(attempt_id=t1.id, question_id=q2.id, answered_at=NOW - timedelta(minutes=20)),
         ExamQuestionResponse(attempt_id=t2.id, question_id=q.id, answered_at=NOW - timedelta(days=3, minutes=30)),
     ])
-    # Yesterday the free student used all 20 free questions in practice
-    for i in range(20):
+    # Yesterday the free student used all 25 free practice questions
+    for i in range(25):
         session.add(PracticeAnswer(user_id=users["free"], question_id=q.id, is_correct=i % 2 == 0,
                                    answered_at=NOW - timedelta(days=1, minutes=i)))
     # Staff activity never counts
@@ -166,10 +166,10 @@ async def test_engagement(client):
     assert e["total_students"] == 4
     assert e["new_students"] == 2  # yearly (3 days ago) and free (yesterday); staff never count
     assert (e["active_today"], e["active_7d"], e["active_30d"]) == (1, 3, 3)
-    assert e["questions_answered"] == 2 + 1 + 20  # admin's answer excluded
+    assert e["questions_answered"] == 2 + 1 + 25  # admin's answer excluded
     assert e["tests_completed"] == 2 and e["subject_wise_tests"] == 1
     assert e["free_students_hit_limit"] == 1
     assert e["test_languages"] == {"en": 1, "hi": 1, "mr": 0}
     assert e["top_exams"] == [{"exam": "UPSC 2024", "tests": 1}]
     assert len(e["daily"]) == 7 and e["daily"][-1]["date"] == "2026-10-18"
-    assert e["daily"][-1]["active_students"] == 1 and e["daily"][-2]["questions"] == 20
+    assert e["daily"][-1]["active_students"] == 1 and e["daily"][-2]["questions"] == 25

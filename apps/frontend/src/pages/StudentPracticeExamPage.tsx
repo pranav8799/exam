@@ -24,7 +24,7 @@ import { useBreakpoint } from '../hooks/useBreakpoint';
 import { useFocusMode } from '../hooks/useFocusMode';
 import { addBookmark, removeBookmark, listBookmarks } from '../services/bookmarkService';
 import { saveGuestAttempt } from '../utils/guestStorage';
-import { recordPracticeAnswer, DailyLimitReachedError, fetchDailyUsage, DailyUsage } from '../services/freePlanService';
+import { recordPracticeAnswer, FreeQuotaReachedError, fetchFreeUsage, FreeUsage } from '../services/freePlanService';
 import { FreePlanLimitModal } from '../components/common/FreePlanLimitModal';
 import { SUPPORTED_LANGUAGES, getSecondaryLanguage } from '../constants/languages';
 import { formatEnum, extractCanonicalExamName, cleanExamTitle, sortExamLabels, defaultExamLabel } from '../utils/formatEnum';
@@ -365,13 +365,13 @@ export function StudentPracticeExamPage() {
   >({});
   const [revealedMap, setRevealedMap] = useState<Record<string, RevealAnswerResponse>>({});
   // Free plan: practice answers count toward the daily question limit (signed-in students only)
-  const [dailyUsage, setDailyUsage] = useState<DailyUsage | null>(null);
+  const [dailyUsage, setDailyUsage] = useState<FreeUsage | null>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   useEffect(() => {
-    if (localStorage.getItem('access_token')) fetchDailyUsage().then(setDailyUsage);
+    if (localStorage.getItem('access_token')) fetchFreeUsage('practice').then(setDailyUsage);
   }, []);
 
-  /** Records an answer on the server; false when the free daily limit stops it (the modal is shown). */
+  /** Records an answer on the server; false when the free practice questions are used up (the modal is shown). */
   const countPracticeAnswer = async (questionId: number | string, optionId?: number | string | null): Promise<boolean> => {
     if (!localStorage.getItem('access_token')) return true;
     try {
@@ -379,7 +379,7 @@ export function StudentPracticeExamPage() {
       if (usage) setDailyUsage(usage);
       return true;
     } catch (err) {
-      if (err instanceof DailyLimitReachedError) {
+      if (err instanceof FreeQuotaReachedError) {
         setShowLimitModal(true);
         return false;
       }
@@ -1641,7 +1641,7 @@ export function StudentPracticeExamPage() {
         backgroundColor: 'var(--bg-subtle)',
       }}
     >
-      <FreePlanLimitModal open={showLimitModal} onClose={() => setShowLimitModal(false)} limit={dailyUsage?.limit} />
+      <FreePlanLimitModal open={showLimitModal} onClose={() => setShowLimitModal(false)} limit={dailyUsage?.limit} bucket="practice" />
       {dailyUsage?.limited && (
         <div
           role="status"

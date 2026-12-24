@@ -216,7 +216,6 @@ async def test_mistake_notebook(client):
     practice = (await client.get("/api/v1/users/me/mistakes/practice", headers=_h())).json()
     assert [int(i["question_id"]) for i in practice["items"]] == [qs[1][0], qs[3][0]]
 
-    # Pro only
+    # Open on every plan, free included
     for path in ("/api/v1/users/me/mistakes", "/api/v1/users/me/mistakes/practice"):
-        locked = await client.get(path, headers=_h("free"))
-        assert locked.status_code == 403 and locked.json()["detail"]["code"] == "PRO_MISTAKE_NOTEBOOK"
+        assert (await client.get(path, headers=_h("free"))).status_code == 200

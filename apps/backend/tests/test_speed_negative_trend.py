@@ -77,10 +77,16 @@ def _h(uid: int) -> dict:
 
 
 @pytest.mark.anyio
-async def test_speed_and_negative_trend(client):
+async def test_speed_and_negative_trend(client, monkeypatch):
     url = "/api/v1/analytics/trends/speed-negative"
+    # A free student sees analytics while free questions are left, and not once they're all used
+    assert (await client.get(url, headers=_h(_state["free"]))).status_code == 200
+    from app.services import free_plan
+    monkeypatch.setitem(free_plan._LIMITS, free_plan.TESTS, 0)
+    monkeypatch.setitem(free_plan._LIMITS, free_plan.PRACTICE, 0)
     free = await client.get(url, headers=_h(_state["free"]))
     assert free.status_code == 403 and free.json()["detail"]["code"] == "FREE_PLAN_ANALYSIS_LOCKED"
+    monkeypatch.undo()
 
     body = (await client.get(url, headers=_h(_state["pro"]))).json()
     assert [t["seconds_per_question"] for t in body["tests"]] == [60.0, 50.0, 40.0, 30.0]  # oldest first
