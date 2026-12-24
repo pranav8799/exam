@@ -5,12 +5,15 @@ import { Crown, X } from 'lucide-react';
 interface Props {
   open: boolean;
   onClose: () => void;
-  /** Daily allowance on the free plan, shown in the message. */
+  /** How many free questions this set had, shown in the message. */
   limit?: number | null;
+  /** tests = PYQ Simulation (100 free), practice = Analyse & Practice (25 free). */
+  bucket?: 'tests' | 'practice';
 }
 
-/** Shown when a free-plan student has used today's questions. */
-export function FreePlanLimitModal({ open, onClose, limit }: Props) {
+/** Shown when a free student has used a set of free questions (one-time; they never reset). */
+export function FreePlanLimitModal({ open, onClose, limit, bucket = 'tests' }: Props) {
+  const where = bucket === 'tests' ? 'PYQ Simulation' : 'Analyse & Practice';
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -60,11 +63,12 @@ export function FreePlanLimitModal({ open, onClose, limit }: Props) {
           <Crown size={22} />
         </div>
         <h2 id="free-limit-title" style={{ fontSize: 19, fontWeight: 800, margin: '0 0 8px', color: 'var(--text-primary)' }}>
-          You've used today's free questions
+          You've used your free {where} questions
         </h2>
         <p style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)', margin: '0 0 20px' }}>
-          The free plan includes {limit ?? 20} questions a day. Your count resets at midnight. You can still submit this
-          test to see your score, answers and explanations, or upgrade to Pro for unlimited practice and full analysis.
+          Your free account includes {limit ?? (bucket === 'tests' ? 100 : 25)} {where} questions, one time.
+          {bucket === 'tests' ? ' You can still submit this test to see your score, answers and explanations.' : ''}
+          {' '}Subscribe to Plan 1 or Plan 2 for unlimited practice and analytics.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Link
@@ -79,7 +83,7 @@ export function FreePlanLimitModal({ open, onClose, limit }: Props) {
               textDecoration: 'none',
             }}
           >
-            Upgrade to Pro
+            See plans
           </Link>
           <button
             type="button"
@@ -95,7 +99,7 @@ export function FreePlanLimitModal({ open, onClose, limit }: Props) {
               cursor: 'pointer',
             }}
           >
-            Continue tomorrow
+            Not now
           </button>
         </div>
       </div>

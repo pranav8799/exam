@@ -17,7 +17,7 @@ from app.db.models.current_affairs import CurrentAffair
 from app.db.models.enums import QuestionSourceType, QuestionStatus
 from app.db.models.hierarchy import Exam, Subject, Subtopic, SyllabusVersion, Topic
 from app.db.models.question import Question
-from app.db.models.user import User, UserRole
+from app.db.models.user import StudentProfile, SubscriptionTier, User, UserRole
 from app.db.session import get_async_session
 from app.fastapi_server import app
 from app.services.current_affairs_pyq_service import clear_taxonomy_cache
@@ -105,6 +105,8 @@ async def _add(session, obj):
 async def _seed(session: AsyncSession):
     admin = await _add(session, User(full_name="A", email="admin@ca.test", role=UserRole.ADMIN, password_hash=get_password_hash("x")))
     student = await _add(session, User(full_name="S", email="student@ca.test", role=UserRole.STUDENT, password_hash=get_password_hash("x")))
+    # Current affairs in the app are Plan 2 (Premium without a level-1 plan counts as Plan 2)
+    await _add(session, StudentProfile(user_id=student.id, subscription_tier=SubscriptionTier.PREMIUM))
     exam = await _add(session, Exam(code="U25", name="UPSC (2025)", source_year=2025, exam_type=QuestionSourceType.PYQ, is_active=True))
     ver = await _add(session, SyllabusVersion(exam_id=exam.id, version_code="v1"))
     art = await _add(session, Subject(version_id=ver.id, name="Art and Culture"))  # "&" vs "and" still matches

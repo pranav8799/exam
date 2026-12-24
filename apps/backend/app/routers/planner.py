@@ -19,11 +19,11 @@ from app.services import planner_service as svc
 from app.services.planner_service import PlannerError
 
 PRO_CODE = "PRO_STUDY_PLANNER"
-# The whole study planner is a Pro feature: Premium students and students in their free trial.
+# The whole study planner is a paid feature: students on Plan 1 or Plan 2.
 router = APIRouter(
     prefix="/planner",
     tags=["Study Planner"],
-    dependencies=[Depends(require_pro_feature(PRO_CODE, "The study planner is part of Pro."))],
+    dependencies=[Depends(require_pro_feature(PRO_CODE, "The study planner is part of Plan 1 and Plan 2."))],
 )
 # No login: calendar apps fetch the feed by its secret link
 public_router = APIRouter(prefix="/public/planner", tags=["Public — Study Planner calendar"])
@@ -68,7 +68,7 @@ def _fail(e: PlannerError) -> HTTPException:
 async def _require_pro(session: AsyncSession, user: User, what: str) -> None:
     if await free_plan.is_limited(session, user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail={"code": PRO_CODE, "message": f"{what} is part of Pro."})
+                            detail={"code": PRO_CODE, "message": f"{what} is part of Plan 1 and Plan 2."})
 
 
 @router.get("/exams")

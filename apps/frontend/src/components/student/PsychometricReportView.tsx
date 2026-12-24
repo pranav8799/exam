@@ -31,6 +31,7 @@ import {
   Filter,
   Loader2,
   NotebookPen,
+  ScanSearch,
 } from 'lucide-react';
 import {
   PsychometricReport,
@@ -64,6 +65,7 @@ import { formatEnum } from '../../utils/formatEnum';
 import { resolveQuestionType } from '../../utils/questionType';
 import { SimilarQuestionsSection } from '../exam/SimilarQuestionsSection';
 import { ReportSummary, LockedSummary } from './ReportSummary';
+import { buildExamStats, AnswerChangesCard, WrongAnswerTypesCard, MistakePatternCard } from './ExamInsightCards';
 import { PaperAnalysisSection } from './PaperAnalysisSection';
 import { MistakeNotebook } from './MistakeNotebook';
 import { FilterMultiSelect } from '../common/FilterMultiSelect';
@@ -137,7 +139,7 @@ export function PsychometricReportView({
     []
   );
 
-  const [activeTab, setActiveTab] = useState<'summary' | 'questions' | 'ai-insights' | 'topics' | 'mistakes'>('summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'deep' | 'questions' | 'ai-insights' | 'topics' | 'mistakes'>('summary');
   const [showDetailedAnalysis, setShowDetailedAnalysis] = useState(false);
   // Free plan: the API sends only the score and per-question review
   const analysisLocked = Boolean((report as any)?.analysis_locked);
@@ -864,6 +866,11 @@ export function PsychometricReportView({
     return Object.values(subjMap);
   }, [questionsList, report]);
 
+  const deepStats = React.useMemo(() => {
+    const p2: any = (report as any)?.part_2_exam_macro_scorecard || {};
+    return buildExamStats(questionsList, p2.score_summary || {}, p2.upsc_prelims_benchmark || {});
+  }, [questionsList, report]);
+
   const handleJumpToQuestion = (qNum: number) => {
     setActiveTab('questions');
     setQuestionStatuses([]);
@@ -1021,6 +1028,7 @@ export function PsychometricReportView({
             ]
           : [
               { id: 'summary', label: 'Summary', icon: Zap },
+              { id: 'deep', label: 'Deep analysis', icon: ScanSearch },
               { id: 'questions', label: 'Questions', icon: Target },
               { id: 'topics', label: 'Topics', icon: BookOpen },
               { id: 'ai-insights', label: 'Study plan', icon: Lightbulb },
@@ -1079,7 +1087,16 @@ export function PsychometricReportView({
       {activeTab === 'summary' && analysisLocked && <LockedSummary report={report as any} />}
       {activeTab === 'summary' && !analysisLocked && (
         <>
-          <ReportSummary report={report as any} isCumulative={Boolean(isCumulative)} />
+          <ReportSummary
+            report={report as any}
+            isCumulative={Boolean(isCumulative)}
+            onReviewWrong={() => {
+              setQuestionStatuses(['incorrect']);
+              setQuestionSubjectsPicked([]);
+              setActiveTab('questions');
+            }}
+            onOpenDeep={() => setActiveTab('deep')}
+          />
           <button
             type="button"
             onClick={() => setShowDetailedAnalysis((v) => !v)}
@@ -1107,6 +1124,18 @@ export function PsychometricReportView({
 
       {/* Analytics page: the mistake notebook as a tab (same as /mistakes; Pro, shows its own upgrade card) */}
       {activeTab === 'mistakes' && isCumulative && <MistakeNotebook embedded />}
+
+      {/* Deep analysis: answer changes, wrong-answer types and the mistake pattern, from the per-question rows */}
+      {activeTab === 'deep' && !isCumulative && !analysisLocked && deepStats && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <MistakePatternCard stats={deepStats} onJump={handleJumpToQuestion} />
+          <WrongAnswerTypesCard stats={deepStats} onJump={handleJumpToQuestion} />
+          <AnswerChangesCard stats={deepStats} onJump={handleJumpToQuestion} />
+        </div>
+      )}
+      {activeTab === 'deep' && !isCumulative && !analysisLocked && !deepStats && (
+        <div style={{ padding: 20, color: 'var(--text-muted)', fontSize: 14 }}>No question-level data in this report yet.</div>
+      )}
 
       {activeTab === 'summary' && showDetailedAnalysis && !isCumulative && (
         <PaperAnalysisSection questions={questionsList} getQuestionState={getQuestionState} />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { guardedFetch } from '../../utils/apiGuard';
-import { recordPracticeAnswer, DailyLimitReachedError } from '../../services/freePlanService';
+import { recordPracticeAnswer, FreeQuotaReachedError } from '../../services/freePlanService';
 import { QuestionSolutionMarkdownCard, type QuestionSolutionData } from '../exam/QuestionSolutionMarkdownCard';
 import { HowOthersAnswered } from '../exam/HowOthersAnswered';
 
@@ -64,8 +64,8 @@ export function MistakeSolver({ questionId, onSolved }: Props) {
     try {
       await recordPracticeAnswer(questionId, pickedOpt.option_id);
     } catch (err) {
-      if (err instanceof DailyLimitReachedError) {
-        setLimitHit(err.message || 'You have reached today’s free practice limit.');
+      if (err instanceof FreeQuotaReachedError) {
+        setLimitHit(err.message || 'You have used all your free practice questions.');
         setChecking(false);
         return;
       }

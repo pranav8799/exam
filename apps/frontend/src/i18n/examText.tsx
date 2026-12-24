@@ -97,7 +97,7 @@ const EN = {
   commonTraps: 'Common Exam Traps & Pitfalls',
   cognitiveSkill: 'Cognitive Skill',
   // Pages
-  freePlanLeft: 'Free plan: {remaining} of {limit} questions left today',
+  freePlanLeft: 'Free: {remaining} of {limit} free questions left',
   loadingQuestion: 'Loading question #{n}...',
 };
 
@@ -183,7 +183,7 @@ const HI: Partial<Record<ExamTextKey, string>> = {
   officialAnswerKeyConfirmed: 'मूल प्रश्नपत्रिका से आधिकारिक उत्तर कुंजी की पुष्टि।',
   commonTraps: 'परीक्षा में होने वाली आम गलतियाँ',
   cognitiveSkill: 'संज्ञानात्मक कौशल',
-  freePlanLeft: 'फ़्री प्लान: आज {limit} में से {remaining} प्रश्न बाकी',
+  freePlanLeft: 'फ़्री: {limit} में से {remaining} मुफ़्त प्रश्न बाकी',
   loadingQuestion: 'प्रश्न #{n} लोड हो रहा है...',
 };
 
@@ -267,7 +267,7 @@ const MR: Partial<Record<ExamTextKey, string>> = {
   officialAnswerKeyConfirmed: 'मूळ प्रश्नपत्रिकेवरून अधिकृत उत्तरसूचीची पुष्टी.',
   commonTraps: 'परीक्षेतील नेहमीच्या चुका',
   cognitiveSkill: 'बौद्धिक कौशल्य',
-  freePlanLeft: 'फ्री प्लॅन: आज {limit} पैकी {remaining} प्रश्न बाकी',
+  freePlanLeft: 'फ्री: {limit} पैकी {remaining} मोफत प्रश्न बाकी',
   loadingQuestion: 'प्रश्न #{n} लोड होत आहे...',
 };
 

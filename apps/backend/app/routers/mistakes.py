@@ -1,7 +1,7 @@
-"""The student's mistake notebook (Pro): questions answered wrong in tests and practice, and practice from them."""
+"""The student's mistake notebook (every plan, free included): questions answered wrong in tests and practice, and practice from them."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlmodel import col, select
@@ -14,20 +14,9 @@ from app.db.models.hierarchy import Exam
 from app.db.models.question import QuestionTranslation
 from app.db.models.user import User
 from app.db.session import get_async_session
-from app.services import free_plan, mistake_service
+from app.services import mistake_service
 
 router = APIRouter(prefix="/users/me/mistakes", tags=["Mistake notebook"])
-
-MISTAKES_LOCKED_CODE = "PRO_MISTAKE_NOTEBOOK"
-
-
-async def _require_pro(session: AsyncSession, user: User) -> None:
-    if await free_plan.is_limited(session, user):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": MISTAKES_LOCKED_CODE, "message": "The mistake notebook is part of Pro."},
-        )
-
 
 @router.get("", summary="Questions the student answered wrong, most-missed first")
 async def list_mistakes(
@@ -39,7 +28,6 @@ async def list_mistakes(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_async_session),
 ):
-    await _require_pro(session, current_user)
     page = await mistake_service.list_mistakes(
         session, current_user.id, frequent_only=view == "frequent", include_fixed=include_fixed,
         subject=subject or None, skip=skip, limit=limit,
@@ -96,7 +84,6 @@ async def mistakes_practice(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Same item shape as GET /questions, most-missed first. Questions fixed since (latest answer right) are left out."""
-    await _require_pro(session, current_user)
     from app.services.question_service import QuestionService
 
     questions = await mistake_service.mistake_questions(

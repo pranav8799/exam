@@ -33,10 +33,14 @@ async def _override_session():
         if not _state:
             yearly = SubscriptionPlan(plan_code="PRO_YEARLY", name="Yearly", price_cents=20000, billing_interval=BillingInterval.YEARLY)
             free = SubscriptionPlan(plan_code="FREE", name="Free", price_cents=0)
+            plan1 = SubscriptionPlan(plan_code="PLAN1_MONTHLY", name="Plan 1", price_cents=19900, metadata_json={"level": 1})
+            plan2 = SubscriptionPlan(plan_code="PLAN2_MONTHLY", name="Plan 2", price_cents=29900, metadata_json={"level": 2})
             session.add(yearly)
             session.add(free)
+            session.add(plan1)
+            session.add(plan2)
             users = {}
-            for name, phone in (("payer", None), ("withphone", "9876543210"), ("other", None)):
+            for name, phone in (("payer", None), ("withphone", "9876543210"), ("other", None), ("upgrader", "9876543211")):
                 u = User(full_name=name.title(), email=f"{name}@pay.test", role=UserRole.STUDENT, password_hash=get_password_hash("x"), phone=phone)
                 session.add(u)
                 await session.commit()
@@ -184,3 +188,36 @@ async def test_webhook_needs_valid_signature_and_confirms_with_cashfree(client):
     s = await _session()
     order = (await s.exec(select(PaymentOrder).where(PaymentOrder.order_id == order_id))).first()
     assert order.subscription_id is not None
+
+
+async def _pay(client, who: str, plan_code: str) -> None:
+    r = await client.post("/api/v1/payments/cashfree/orders", json={"plan_code": plan_code}, headers=_h(who))
+    assert r.status_code == 200, r.text
+    order_id = r.json()["order_id"]
+    client.fake.orders[order_id]["order_status"] = "PAID"
+    assert (await client.get(f"/api/v1/payments/cashfree/orders/{order_id}", headers=_h(who))).json()["status"] == "PAID"
+
+
+@pytest.mark.anyio
+async def test_upgrade_to_plan_2_starts_now_and_renewals_queue(client):
+    from datetime import datetime, timezone
+    from app.services import free_plan
+
+    def aware(d):
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+    uid = _state["users"]["upgrader"]
+    await _pay(client, "upgrader", "PLAN1_MONTHLY")
+    assert (await client.get("/api/v1/auth/me", headers=_h("upgrader"))).json()["plan_level"] == 1
+    await _pay(client, "upgrader", "PLAN2_MONTHLY")  # upgrade: starts now, not after Plan 1 ends
+    assert (await client.get("/api/v1/auth/me", headers=_h("upgrader"))).json()["plan_level"] == 2
+    await _pay(client, "upgrader", "PLAN2_MONTHLY")  # renewal: queued after the current period
+
+    s = await _session()
+    subs = (await s.exec(select(UserSubscription).where(UserSubscription.user_id == uid)
+                         .order_by(UserSubscription.id))).all()
+    first, upgrade, renewal = subs
+    now = datetime.now(timezone.utc)
+    assert (aware(upgrade.current_period_start) - now).total_seconds() < 60
+    assert aware(renewal.current_period_start) >= aware(upgrade.current_period_end)
+    assert await free_plan.plan_level(s, await s.get(User, uid)) == 2

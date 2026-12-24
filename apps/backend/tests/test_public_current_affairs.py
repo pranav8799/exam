@@ -1,4 +1,4 @@
-"""Unauthenticated current-affairs feed used by the public marketing site."""
+"""Unauthenticated current-affairs feed used by the public marketing site: headlines only (articles are Plan 2)."""
 import datetime as dt
 
 import pytest
@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.fastapi_server import app
 from app.db.session import get_async_session
 from app.db.models.current_affairs import CurrentAffair
-from app.db.models.user import User, UserRole
+from app.db.models.user import StudentProfile, SubscriptionTier, User, UserRole
 from app.core.security import create_access_token, get_password_hash
 
 BASE = "/api/v1/public/current-affairs"
@@ -38,6 +38,11 @@ async def _override_session():
 async def _seed(session: AsyncSession):
     student = User(email="ca-student@example.com", full_name="Student", hashed_password=get_password_hash("x"), role=UserRole.STUDENT)
     session.add(student)
+    free_student = User(email="ca-free@example.com", full_name="Free", hashed_password=get_password_hash("x"), role=UserRole.STUDENT)
+    session.add(free_student)
+    await session.commit()
+    # Premium without a level-1 plan row: counts as Plan 2 (current affairs open)
+    session.add(StudentProfile(user_id=student.id, subscription_tier=SubscriptionTier.PREMIUM))
     rows = [
         CurrentAffair(title="Older economy item", content="**RBI** policy", topic="Economy", date=dt.date(2026, 9, 1)),
         CurrentAffair(title="Newer polity item", content="Bill passed", topic="Polity", date=dt.date(2026, 9, 2)),
@@ -46,6 +51,7 @@ async def _seed(session: AsyncSession):
     session.add_all(rows)
     await session.commit()
     _state["student"] = student.id
+    _state["free_student"] = free_student.id
     _state["older"], _state["newer"], _state["hidden"] = (r.id for r in rows)
 
 
@@ -70,8 +76,9 @@ async def test_list_is_public_published_only_and_newest_first(client):
     body = res.json()
     assert [i["id"] for i in body["items"]] == [_state["newer"], _state["older"]]
     assert body["total"] == 2 and body["page"] == 1 and body["size"] == 20
-    # Internal fields never leak to the public feed
+    # Internal fields never leak to the public feed, nor the article text (headlines only)
     assert "created_by_id" not in body["items"][0] and "is_published" not in body["items"][0]
+    assert "content" not in body["items"][0]
 
 
 @pytest.mark.anyio
@@ -89,6 +96,7 @@ async def test_list_paginates_and_filters_by_topic(client):
 async def test_detail_is_public_and_hides_unpublished(client):
     res = await client.get(f"{BASE}/{_state['newer']}")
     assert res.status_code == 200 and res.json()["title"] == "Newer polity item"
+    assert "content" not in res.json()
 
     assert (await client.get(f"{BASE}/{_state['hidden']}")).status_code == 404
     assert (await client.get(f"{BASE}/999999")).status_code == 404
@@ -99,3 +107,12 @@ async def test_authenticated_detail_no_longer_exposes_drafts_to_students(client)
     headers = {"Authorization": f"Bearer {create_access_token(subject=_state['student'], role='STUDENT')}"}
     res = await client.get(f"/api/v1/current-affairs/{_state['hidden']}", headers=headers)
     assert res.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_in_app_current_affairs_are_plan_2_only(client):
+    plan2 = {"Authorization": f"Bearer {create_access_token(subject=_state['student'], role='STUDENT')}"}
+    free = {"Authorization": f"Bearer {create_access_token(subject=_state['free_student'], role='STUDENT')}"}
+    assert (await client.get(f"/api/v1/current-affairs/{_state['newer']}", headers=plan2)).json()["content"] == "Bill passed"
+    res = await client.get(f"/api/v1/current-affairs/{_state['newer']}", headers=free)
+    assert res.status_code == 403 and res.json()["detail"]["code"] == "PLAN2_CURRENT_AFFAIRS"

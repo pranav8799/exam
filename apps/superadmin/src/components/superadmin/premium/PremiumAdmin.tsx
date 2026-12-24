@@ -195,6 +195,7 @@ export default function PremiumAdmin() {
                       <th style={{ padding: 12 }}>Name</th>
                       <th style={{ padding: 12 }}>Price</th>
                       <th style={{ padding: 12 }}>Interval</th>
+                      <th style={{ padding: 12 }}>Level</th>
                       <th style={{ padding: 12 }}>Status</th>
                       <th style={{ padding: 12 }}>Actions</th>
                     </tr>
@@ -206,6 +207,7 @@ export default function PremiumAdmin() {
                         <td style={{ padding: 12 }}>{p.name}</td>
                         <td style={{ padding: 12 }}>{p.currency} {(p.price_cents / 100).toFixed(2)}</td>
                         <td style={{ padding: 12 }}>{p.billing_interval}</td>
+                        <td style={{ padding: 12 }}>{p.price_cents > 0 ? `Plan ${[1, 2].includes(Number(p.metadata_json?.level)) ? Number(p.metadata_json.level) : 2}` : '—'}</td>
                         <td style={{ padding: 12 }}>
                           {p.is_active ? <span style={{ color: '#10b981', display: 'flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={14}/> Active</span> : <span style={{ color: '#ef4444', display: 'flex', alignItems: 'center', gap: 4 }}><XCircle size={14}/> Inactive</span>}
                         </td>
@@ -492,7 +494,8 @@ export default function PremiumAdmin() {
                   currency: formData.get('currency') as string,
                   billing_interval: formData.get('interval') as string,
                   display_order: Number(formData.get('order')),
-                  is_active: formData.get('isActive') === 'on'
+                  is_active: formData.get('isActive') === 'on',
+                  metadata_json: { level: Number(formData.get('level')) },
                 }));
                 setShowPlanModal(false);
                 showToast('Plan created successfully');
@@ -504,7 +507,7 @@ export default function PremiumAdmin() {
               }
             }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Plan Code (e.g. PRO_MONTHLY)</label>
+                <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Plan Code (e.g. PLAN1_MONTHLY)</label>
                 <input name="planCode" type="text" required style={{ width: '100%', padding: '8px', borderRadius: 4, border: '1px solid #ccc' }} />
               </div>
               <div>
@@ -534,6 +537,13 @@ export default function PremiumAdmin() {
                   <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Display Order</label>
                   <input name="order" type="number" required defaultValue={10} style={{ width: '100%', padding: '8px', borderRadius: 4, border: '1px solid #ccc' }} />
                 </div>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>What it opens</label>
+                <select name="level" required defaultValue="1" style={{ width: '100%', padding: '8px', borderRadius: 4, border: '1px solid #ccc' }}>
+                  <option value="1">Plan 1: practice, analytics, study planner, challenges</option>
+                  <option value="2">Plan 2: everything in Plan 1, plus current affairs</option>
+                </select>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
                 <input name="isActive" type="checkbox" defaultChecked id="planActive" />

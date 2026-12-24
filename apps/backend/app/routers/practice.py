@@ -1,4 +1,4 @@
-"""Practice-page answers by signed-in students and the free plan's daily question usage."""
+"""Practice-page answers by signed-in students, and the free questions a student has left."""
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,15 +22,15 @@ class PracticeAnswerIn(BaseModel):
     selected_option_id: Optional[int] = None
 
 
-@router.get("/users/me/daily-usage", summary="Questions answered today and what's left on the free plan")
-async def get_daily_usage(
+@router.get("/users/me/free-usage", summary="Free questions used and left (tests and practice), and whether analytics is open")
+async def get_free_usage(
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    return await free_plan.daily_usage(session, current_user)
+    return await free_plan.free_usage(session, current_user)
 
 
-@router.post("/practice/answers", summary="Record a practice-page answer (counts toward the free plan's daily limit)")
+@router.post("/practice/answers", summary="Record a practice-page answer (counts toward the 25 free practice questions)")
 async def record_practice_answer(
     payload: PracticeAnswerIn,
     session: AsyncSession = Depends(get_async_session),
@@ -59,9 +59,9 @@ async def record_practice_answer(
             )
         )).first()
         if not already:
-            remaining = await free_plan.remaining_today(session, current_user)
+            remaining = await free_plan.remaining(session, current_user, free_plan.PRACTICE)
             if remaining is not None and remaining <= 0:
-                raise free_plan.daily_limit_error()
+                raise free_plan.quota_error(free_plan.PRACTICE)
             is_correct = bool(option and option.is_correct)
             practice = PracticeAnswer(
                 user_id=current_user.id,
@@ -90,4 +90,4 @@ async def record_practice_answer(
             from app.services import milestone_service
             await milestone_service.check(session, current_user.id)
 
-    return {"counted": counted, "usage": await free_plan.daily_usage(session, current_user)}
+    return {"counted": counted, "usage": await free_plan.free_usage(session, current_user)}

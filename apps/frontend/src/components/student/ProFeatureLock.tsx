@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { Crown, Lock } from 'lucide-react';
 
 /**
- * Shown in place of a Pro-only page (study planner, challenges) for students on the free plan
- * whose free trial has ended.
+ * Shown in place of a paid page: the study planner and challenges (Plan 1 or Plan 2), current affairs (Plan 2).
  */
-export function ProFeatureLock({ feature, description }: { feature: string; description: string }) {
+export function ProFeatureLock({ feature, description, plan2Only = false }: { feature: string; description: string; plan2Only?: boolean }) {
+  const plans = plan2Only ? 'Plan 2' : 'Plan 1 and Plan 2';
   return (
     <div
       data-testid="pro-feature-lock"
@@ -19,10 +19,10 @@ export function ProFeatureLock({ feature, description }: { feature: string; desc
         <Crown size={28} color="#F2B623" />
       </div>
       <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary, var(--text-main))', margin: '0 0 8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-        <Lock size={18} /> {feature} is part of Pro
+        <Lock size={18} /> {feature} is part of {plans}
       </h2>
       <p style={{ fontSize: 14.5, color: 'var(--text-secondary)', margin: '0 auto 22px', maxWidth: 460, lineHeight: 1.55 }}>
-        {description} Your free trial has ended; upgrade to Pro to keep using it.
+        {description} Subscribe to {plan2Only ? 'Plan 2' : 'a plan'} to use it.
       </p>
       <Link
         to="/billing"
@@ -31,7 +31,7 @@ export function ProFeatureLock({ feature, description }: { feature: string; desc
           backgroundColor: 'var(--accent-primary)', color: '#fff', borderRadius: 'var(--radius)', fontSize: 14, fontWeight: 700, textDecoration: 'none',
         }}
       >
-        <Crown size={16} /> Upgrade to Pro
+        <Crown size={16} /> See plans
       </Link>
     </div>
   );

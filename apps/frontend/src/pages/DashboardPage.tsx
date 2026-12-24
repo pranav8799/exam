@@ -20,7 +20,7 @@ import { ChevronLeft, ChevronRight, Trophy, RefreshCw } from 'lucide-react';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { formatEnum } from '../utils/formatEnum';
 import { SUPERADMIN_APP_URL, isSuperAdmin } from '../utils/superAdminApp';
-import { hasFullAccess } from '../utils/access';
+import { analyticsUnlocked } from '../utils/access';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -148,8 +148,8 @@ export function DashboardPage() {
 
   useRefreshUserOnFocus(fresh => setUser((prev: any) => ({ ...prev, ...fresh })));
 
-  // Free trial students see everything Pro students see
-  const isFreeTier = !hasFullAccess(user);
+  // Analytics is locked once a free student has used all their free questions
+  const isFreeTier = !analyticsUnlocked(user);
 
   const smartInsight = buildSmartInsight(subjectData);
   // Chart only the subjects the student has answered; with no activity yet, show the full (empty) list
@@ -424,16 +424,16 @@ export function DashboardPage() {
               <div style={{ padding: 16, backgroundColor: 'var(--bg-card)', borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-color-base)', marginBottom: 16 }}>
                 <Ico.Shield />
               </div>
-              <h3 style={{ fontSize: 'clamp(18px, 3.5vw, 20px)', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0', textAlign: 'center' }}>Premium Analytics Locked</h3>
+              <h3 style={{ fontSize: 'clamp(18px, 3.5vw, 20px)', fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 8px 0', textAlign: 'center' }}>Analytics Locked</h3>
               <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 24, textAlign: 'center', maxWidth: 280 }}>
-                Unlock deep behavioral tracking and psychometric insights with the Pro Plan.
+                You've used all your free questions. Subscribe to unlock analytics and keep practising.
               </p>
               <Link to="/billing" className="touch-target" style={{
                 padding: '12px 24px', backgroundColor: 'var(--accent-primary)', color: '#FFF',
                 borderRadius: 'var(--radius)', fontSize: 14, fontWeight: 700, textDecoration: 'none',
                 boxShadow: '0 8px 16px var(--shadow-color-accent)'
               }}>
-                Upgrade to Pro
+                See plans
               </Link>
             </div>
           )}

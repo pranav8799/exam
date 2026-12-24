@@ -211,9 +211,13 @@ async def activate(session: AsyncSession, order: PaymentOrder) -> None:
         .where(UserSubscription.user_id == locked.user_id, UserSubscription.status == SubscriptionStatus.ACTIVE)
         .order_by(UserSubscription.current_period_end.desc())
     )).first()
-    # Paying again while subscribed adds the new period after the current one ends
+    # Paying again while subscribed adds the new period after the current one ends. An upgrade
+    # (Plan 1 -> Plan 2) starts now instead, so the student gets what they paid for straight away.
     start = now
-    if current and current.current_period_end:
+    from app.services.free_plan import plan_level_of
+    current_plan = await session.get(SubscriptionPlan, current.plan_id) if current else None
+    upgrade = current_plan is not None and plan_level_of(plan) > plan_level_of(current_plan)
+    if current and current.current_period_end and not upgrade:
         end_existing = current.current_period_end
         if end_existing.tzinfo is None:
             end_existing = end_existing.replace(tzinfo=timezone.utc)

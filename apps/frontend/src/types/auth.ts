@@ -42,11 +42,12 @@ export interface User {
   subscription_ends_at?: string | null;
   subscription_days_remaining?: number | null;
   subscription_plan_name?: string | null;
-  /** Every Pro feature open: Premium, or the free trial after sign-up (from /auth/me). */
+  /** On a paid plan (Plan 1 or Plan 2), from /auth/me. */
   has_full_access?: boolean | null;
-  trial_active?: boolean | null;
-  trial_ends_at?: string | null;
-  trial_days_remaining?: number | null;
+  /** 0 = free, 1 = Plan 1, 2 = Plan 2 (adds current affairs). */
+  plan_level?: number | null;
+  /** Analytics open: a paid plan, or free questions still left. */
+  analytics_unlocked?: boolean | null;
   admin_permissions?: string[] | null;
   // Exam-preparation details the student saved on their profile.
   target_exam?: string | null;

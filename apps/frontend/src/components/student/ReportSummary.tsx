@@ -3,6 +3,14 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianG
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import { DifficultyAnalysisCard, computeDifficultyBreakdown } from './DifficultyAnalysisCard';
 import { QuestionTypeAnalysisCard, computeQuestionTypeBreakdown } from './QuestionTypeAnalysisCard';
+import {
+  buildExamStats,
+  MarksBreakdownCard,
+  SubjectScorecardCard,
+  ReviseFirstCard,
+  WhatIfCard,
+  NextStepCard,
+} from './ExamInsightCards';
 
 /**
  * Plain-language summary shown at the top of both the exam-wise and cumulative reports.
@@ -15,6 +23,10 @@ type AnyRecord = Record<string, any>;
 interface ReportSummaryProps {
   report: AnyRecord;
   isCumulative: boolean;
+  /** Opens the Questions tab filtered to wrong answers. */
+  onReviewWrong?: () => void;
+  /** Opens the Deep analysis tab. */
+  onOpenDeep?: () => void;
 }
 
 const num = (v: unknown, fallback = 0): number => {
@@ -238,7 +250,7 @@ function RoundsCard({ rounds }: { rounds?: AnyRecord }) {
   );
 }
 
-function ExamSummary({ report }: { report: AnyRecord }) {
+function ExamSummary({ report, onReviewWrong, onOpenDeep }: { report: AnyRecord; onReviewWrong?: () => void; onOpenDeep?: () => void }) {
   const p2: AnyRecord = report.part_2_exam_macro_scorecard || report.part_3_aggregated_user_report || {};
   const score: AnyRecord = p2.score_summary || {};
   const bench: AnyRecord = p2.upsc_prelims_benchmark || {};
@@ -270,6 +282,12 @@ function ExamSummary({ report }: { report: AnyRecord }) {
     calibration: p2.confidence_calibration,
   });
 
+  // Per-question breakdowns (marks split, subject scorecard, what-if); null for reports without question rows
+  const stats = React.useMemo(
+    () => buildExamStats(report.part_1_per_question_analysis, score, bench),
+    [report.part_1_per_question_analysis, score, bench],
+  );
+
   return (
     <>
       <section style={card}>
@@ -289,10 +307,15 @@ function ExamSummary({ report }: { report: AnyRecord }) {
         )}
       </section>
 
+      {stats && <MarksBreakdownCard stats={stats} />}
+
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
         <PointList title="What went well" items={good} tone="good" />
         <PointList title="Fix next" items={fix} tone="fix" />
       </div>
+
+      {stats && <SubjectScorecardCard stats={stats} />}
+      {stats && <ReviseFirstCard stats={stats} />}
 
       <ConfidenceCard calibration={p2.confidence_calibration} />
 
@@ -327,6 +350,9 @@ function ExamSummary({ report }: { report: AnyRecord }) {
           />
         </div>
       </section>
+
+      {stats && <WhatIfCard stats={stats} />}
+      {stats && <NextStepCard stats={stats} onReviewWrong={onReviewWrong} onOpenDeep={onOpenDeep} />}
     </>
   );
 }
@@ -427,7 +453,7 @@ function CumulativeSummary({ report }: { report: AnyRecord }) {
 }
 
 /**
- * Free plan: the score and the answer review stay free; the analysis is part of Pro.
+ * Free account with every free question used: the score and the answer review stay free; the analysis needs a plan.
  * Shown instead of the full summary when the API returns a report with analysis_locked.
  */
 export function LockedSummary({ report }: { report: AnyRecord }) {
@@ -446,11 +472,11 @@ export function LockedSummary({ report }: { report: AnyRecord }) {
         </div>
       </section>
       <section style={{ ...card, borderColor: '#FDE68A', backgroundColor: '#FFFBEB' }}>
-        <h3 style={{ ...sectionTitle, color: '#B45309' }}>Full analysis is part of Pro</h3>
+        <h3 style={{ ...sectionTitle, color: '#B45309' }}>Analytics is locked</h3>
         <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-          Your score, answers and explanations are free. Upgrade to see where you lost marks: subject and topic
-          accuracy, difficulty and time analysis, answer-change and guessing patterns, and a written summary with a
-          study plan after every test.
+          You've used all your free questions, so analytics is locked. Your score, answers and explanations stay free.
+          Subscribe to see where you lost marks: subject and topic accuracy, difficulty and time analysis,
+          answer-change and guessing patterns, and a written summary after every test.
         </p>
         <a
           href="/billing"
@@ -465,17 +491,21 @@ export function LockedSummary({ report }: { report: AnyRecord }) {
             textDecoration: 'none',
           }}
         >
-          Upgrade to Pro
+          See plans
         </a>
       </section>
     </div>
   );
 }
 
-export function ReportSummary({ report, isCumulative }: ReportSummaryProps) {
+export function ReportSummary({ report, isCumulative, onReviewWrong, onOpenDeep }: ReportSummaryProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {isCumulative ? <CumulativeSummary report={report} /> : <ExamSummary report={report} />}
+      {isCumulative ? (
+        <CumulativeSummary report={report} />
+      ) : (
+        <ExamSummary report={report} onReviewWrong={onReviewWrong} onOpenDeep={onOpenDeep} />
+      )}
     </div>
   );
 }

@@ -812,7 +812,7 @@ export function AnalyticsPage() {
             </div>
           )}
 
-          {/* Free plan: the all-tests analysis is part of Pro; single tests keep their score and answer review */}
+          {/* Free questions used up: the all-tests analysis is locked; single tests keep their score and answer review */}
           {cumulativeLocked && !report && (!selectedAttemptId || selectedAttemptId === 'CUMULATIVE_ALL') && !isLoading && (
             <div
               style={{
@@ -823,13 +823,13 @@ export function AnalyticsPage() {
                 backgroundColor: '#FFFBEB',
               }}
             >
-              <h2 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 8px', color: '#B45309' }}>Your all-tests analysis is part of Pro</h2>
+              <h2 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 8px', color: '#B45309' }}>Analytics is locked</h2>
               <p style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)', margin: '0 0 14px' }}>
-                Pick a test from the list below to see its score, answers and explanations. Upgrade to Pro for analysis
-                across all your tests: subject and topic trends, strengths and weak areas, and a study plan.
+                You've used all your free questions. Pick a test from the list below to see its score, answers and
+                explanations, or subscribe for analysis across all your tests: subject and topic trends, strengths and weak areas.
               </p>
               <a href="/billing" style={{ display: 'inline-block', padding: '10px 18px', borderRadius: 'var(--radius)', backgroundColor: 'var(--primary-red)', color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>
-                Upgrade to Pro
+                See plans
               </a>
             </div>
           )}

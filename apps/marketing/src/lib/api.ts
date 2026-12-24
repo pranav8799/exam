@@ -1,10 +1,10 @@
 // Server-side client for the FastAPI backend. In Docker this is the internal service URL.
 const API_URL = (process.env.API_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '');
 
+/** A public headline: the article itself is part of Plan 2, so the API sends no article text. */
 export interface CurrentAffair {
   id: number;
   title: string;
-  content: string;
   topic: string | null;
   subtopic: string | null;
   date: string;

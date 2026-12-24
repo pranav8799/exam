@@ -195,8 +195,8 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/learn/current-affairs" element={<CurrentAffairsPage />} />
-            <Route path="/learn/current-affairs/:id" element={<CurrentAffairsDetailPage />} />
+            <Route path="/learn/current-affairs" element={<ProGate feature="currentAffairs"><CurrentAffairsPage /></ProGate>} />
+            <Route path="/learn/current-affairs/:id" element={<ProGate feature="currentAffairs"><CurrentAffairsDetailPage /></ProGate>} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/notifications/:id" element={<NotificationsPage />} />
             <Route path="/challenges" element={<ProGate feature="challenges"><ChallengesPage /></ProGate>} />

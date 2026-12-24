@@ -22,7 +22,7 @@ from app.db.models.gamification import UserBadge
 from app.db.models.hierarchy import Exam
 from app.db.models.subscription import BillingInterval, SubscriptionPlan, SubscriptionStatus, UserSubscription
 from app.db.models.user import StudentProfile, SubscriptionTier, User, UserRole
-from app.services.free_plan import FREE_DAILY_QUESTION_LIMIT, IST
+from app.services.free_plan import FREE_PRACTICE_QUESTION_LIMIT, FREE_TEST_QUESTION_LIMIT, IST
 
 RANGES = {"7d": 7, "30d": 30, "90d": 90, "365d": 365}
 _DONE = [AttemptStatus.SUBMITTED, AttemptStatus.EVALUATED]
@@ -288,25 +288,25 @@ async def engagement(session: AsyncSession, days: int, now: Optional[datetime] =
         .group_by(ExamAttempt.language)
     )).all()}
 
-    # Free students who used all of a day's questions (a sign they may upgrade)
+    # Free students active in the period who have used up a set of free questions (a sign they may upgrade)
     free_ids = set((await session.exec(
         select(StudentProfile.user_id).where(StudentProfile.subscription_tier != SubscriptionTier.PREMIUM)
     )).all()) & students
-    per_day_answers: Dict[Tuple[int, date], int] = {}
-    for user_id, day, n in (await session.exec(
-        select(ExamAttempt.user_id, t_day, func.count(ExamQuestionResponse.id))
+    test_answers = dict((await session.exec(
+        select(ExamAttempt.user_id, func.count(ExamQuestionResponse.id))
         .join(ExamAttempt, col(ExamAttempt.id) == col(ExamQuestionResponse.attempt_id))
-        .where(col(ExamQuestionResponse.answered_at) >= since)
-        .group_by(ExamAttempt.user_id, t_day)
-    )).all() + (await session.exec(
-        select(PracticeAnswer.user_id, p_day, func.count(PracticeAnswer.id))
-        .where(col(PracticeAnswer.answered_at) >= since)
-        .group_by(PracticeAnswer.user_id, p_day)
-    )).all():
-        if user_id in free_ids:
-            key = (user_id, _as_date(day))
-            per_day_answers[key] = per_day_answers.get(key, 0) + int(n)
-    hit_limit_students = {u for (u, _), n in per_day_answers.items() if n >= FREE_DAILY_QUESTION_LIMIT}
+        .where(col(ExamQuestionResponse.answered_at).is_not(None), col(ExamAttempt.user_id).in_(free_ids or {-1}))
+        .group_by(ExamAttempt.user_id)
+    )).all())
+    practice_answers = dict((await session.exec(
+        select(PracticeAnswer.user_id, func.count(PracticeAnswer.id))
+        .where(col(PracticeAnswer.user_id).in_(free_ids or {-1}))
+        .group_by(PracticeAnswer.user_id)
+    )).all())
+    hit_limit_students = {
+        u for u in free_ids
+        if test_answers.get(u, 0) >= FREE_TEST_QUESTION_LIMIT or practice_answers.get(u, 0) >= FREE_PRACTICE_QUESTION_LIMIT
+    }
 
     top_exams = [
         {"exam": name or code, "tests": int(n)}

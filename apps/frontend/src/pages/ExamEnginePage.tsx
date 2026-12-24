@@ -14,7 +14,7 @@ import { ExamLoaderOverlay } from '../components/exam/ExamLoaderOverlay';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { syncGuestSessionsOnAuth } from '../services/authService';
 import { FileText, Layers, Grid, Loader2, Trophy, CheckCircle, XCircle, ArrowRight, UserPlus, RefreshCw } from 'lucide-react';
-import { fetchDailyUsage, DailyUsage } from '../services/freePlanService';
+import { fetchFreeUsage, FreeUsage } from '../services/freePlanService';
 import { FreePlanLimitModal } from '../components/common/FreePlanLimitModal';
 import { useFocusMode } from '../hooks/useFocusMode';
 import { getSecondaryLanguage } from '../constants/languages';
@@ -73,7 +73,7 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
   const [attemptId, setAttemptId] = useState<number | string | null>(paramAttemptId || null);
   const [attemptMode, setAttemptMode] = useState<AttemptMode>('EXAM');
   // Free plan: questions left today; null = not loaded or unlimited (nothing is blocked client-side then)
-  const [dailyUsage, setDailyUsage] = useState<DailyUsage | null>(null);
+  const [dailyUsage, setDailyUsage] = useState<FreeUsage | null>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   // Questions answered at some point in this attempt; answering them again doesn't use another free question
   const everAnsweredRef = useRef<Set<string>>(new Set());
@@ -230,7 +230,7 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
 
   useEffect(() => {
     if (!attemptId) return;
-    fetchDailyUsage().then(setDailyUsage);
+    fetchFreeUsage('tests').then(setDailyUsage);
   }, [attemptId]);
 
   // Seed answered questions from the palette (resume) so re-answering them isn't treated as new
@@ -275,10 +275,10 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
         if (ack.response_summary) {
           setResponseSummary(ack.response_summary);
         }
-        // The server dropped answers beyond the free plan's daily limit
+        // The server dropped answers beyond the free test questions
         if (ack.daily_limit_skipped > 0) {
           setShowLimitModal(true);
-          fetchDailyUsage().then(setDailyUsage);
+          fetchFreeUsage('tests').then(setDailyUsage);
         }
       }
     } catch (err) {
@@ -1413,7 +1413,7 @@ export function ExamEnginePage({ isGuest = false }: { isGuest?: boolean }) {
           {examText(language, 'freePlanLeft', { remaining: dailyUsage.remaining ?? 0, limit: dailyUsage.limit ?? 0 })}
         </div>
       )}
-      <FreePlanLimitModal open={showLimitModal} onClose={() => setShowLimitModal(false)} limit={dailyUsage?.limit} />
+      <FreePlanLimitModal open={showLimitModal} onClose={() => setShowLimitModal(false)} limit={dailyUsage?.limit} bucket="tests" />
 
       {/* In-Page Show Report Pill Banner for Practice & Guest Exams */}
       {guestScoreData && (

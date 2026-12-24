@@ -199,6 +199,21 @@ async def load_exam_solutions_data(exam: Any, session: AsyncSession, storage: An
 
 _IN_FLIGHT_PIPELINES: set = set()
 
+# Keys that say where an attempt came from (guest sync, practice topic, subject-wise filters).
+# The pipeline replaces report_metadata_json, so these are carried over or the attempt
+# loses its own title and is shown under its placeholder exam's name.
+_ATTEMPT_ORIGIN_KEYS = (
+    "is_guest_synced", "guest_session_id", "topic_name", "subtopic_name",
+    "target_exam", "target_year", "subject_name",
+    "dynamic_subject", "dynamic_topic", "dynamic_subtopic",
+    "dynamic_years", "dynamic_exams", "dynamic_difficulty",
+)
+
+
+def _attempt_origin(meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    meta = meta or {}
+    return {k: meta[k] for k in _ATTEMPT_ORIGIN_KEYS if k in meta}
+
 
 async def run_post_submission_pipeline(
     attempt_id: int | str,
@@ -240,6 +255,7 @@ async def run_post_submission_pipeline(
                 err_att = await err_sess.get(ExamAttempt, attempt_id)
                 if err_att:
                     err_att.report_metadata_json = {
+                        **_attempt_origin(err_att.report_metadata_json),
                         "status": "FAILED",
                         "is_ready": False,
                         "can_retry": True,
@@ -1257,9 +1273,11 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
     # Slim metadata summary stored on attempt (NOT the full 100-question report)
     _score_summary = part_2.get("score_summary", {})
     attempt.report_metadata_json = {
+        **_attempt_origin(meta),
         "is_ready": True,
         "phase": "MATH_COMPLETE",
         "exam_name": traceable_exam_name,
+        "traceable_exam_name": traceable_exam_name,
         "scoring": {
             "net_score": _score_summary.get("total_score", 0.0),
             "max_score": _score_summary.get("max_score", 200.0),
@@ -1281,11 +1299,11 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
     logger.info(f"⚡ [PHASE_1_DONE] Math results persisted for attempt '{attempt.id}'. Starting LLM synthesis...")
 
     # ─── Phase 2: AI synthesis (with rule-based fallback) ────────────────────
-    # The free plan has no AI analysis: skip the LLM call and keep the rule-based insight, so the
-    # report is complete if the student upgrades later.
-    from app.services.free_plan import is_limited
-    if user is not None and await is_limited(session, user):
-        logger.info(f"[PHASE_2] Free plan: rule-based insight only for attempt '{attempt.id}' (no LLM call).")
+    # No AI analysis once a free student has used all their free questions: skip the LLM call and keep the
+    # rule-based insight, so the report is complete if the student subscribes later.
+    from app.services.free_plan import has_analytics
+    if user is not None and not await has_analytics(session, user):
+        logger.info(f"[PHASE_2] Analytics locked (free questions used up): rule-based insight only for attempt '{attempt.id}' (no LLM call).")
         mentorship_insight = _generate_rule_based_insight(
             part_3=report.get("part_3_aggregated_user_report", {}),
             taxonomy=report.get("part_2_taxonomy_analysis", {}),
@@ -1398,9 +1416,11 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
 
     # Final status = EVALUATED with slim metadata (full report is in ExamAttemptReport)
     attempt.report_metadata_json = {
+        **_attempt_origin(meta),
         "is_ready": True,
         "phase": "EVALUATED",
         "exam_name": traceable_exam_name,
+        "traceable_exam_name": traceable_exam_name,
         "scoring": {
             "net_score": _score_summary.get("total_score", 0.0),
             "max_score": _score_summary.get("max_score", 200.0),

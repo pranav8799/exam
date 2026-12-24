@@ -229,7 +229,7 @@ export function RevenueEngagementTab() {
             <Tile testId="tile-new" label="New students" value={num(e.new_students)} hint={`${num(e.total_students)} in total`} />
             <Tile testId="tile-questions" label="Questions answered" value={num(e.questions_answered)} hint={`${e.questions_per_active_student} per active student`} />
             <Tile label="Tests completed" value={num(e.tests_completed)} hint={`${num(e.subject_wise_tests)} subject-wise`} />
-            <Tile label="Free students who hit the daily limit" value={num(e.free_students_hit_limit)} hint="Likely to upgrade" />
+            <Tile label="Free students who used up their free questions" value={num(e.free_students_hit_limit)} hint="Likely to subscribe" />
             <Tile label="Milestones unlocked" value={num(e.milestones_unlocked)} />
             <Tile label="Weekly email subscribers" value={num(e.weekly_email_subscribers)} />
           </div>

@@ -18,10 +18,11 @@ router = APIRouter(prefix="/analytics", tags=["Psychometric & Cognitive Analytic
 
 
 async def _deny_analysis_on_free_plan(session: AsyncSession, current_user: User) -> None:
-    """Free-plan students get their score, answers and explanations, but not the analysis reports."""
+    """Free students who have used all their free questions keep their score, answers and explanations,
+    but not the analysis reports (open again once they subscribe)."""
     from app.services import free_plan
 
-    if await free_plan.is_limited(session, current_user):
+    if not await free_plan.has_analytics(session, current_user):
         raise free_plan.analysis_locked_error()
 
 
@@ -222,13 +223,14 @@ async def get_attempt_report_json(
 ):
     """Generates/fetches full psychometric report in JSON format directly by attempt_id.
 
-    Free-plan students get the score and per-question review only (analysis_locked: true).
+    Free students who have used all their free questions get the score and per-question review only
+    (analysis_locked: true).
     """
     aid_int = await _owned_attempt_id(session, current_user, attempt_id)
     service = AnalyticsService(session)
     report = await service.get_psychometric_report_json(attempt_id=aid_int)
     from app.services import free_plan
-    if await free_plan.is_limited(session, current_user) and isinstance(report, Response):
+    if isinstance(report, Response) and not await free_plan.has_analytics(session, current_user):
         return _score_only_report(report)
     return report
 

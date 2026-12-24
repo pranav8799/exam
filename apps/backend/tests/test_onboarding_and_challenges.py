@@ -38,14 +38,14 @@ async def _override_session():
 
 
 @pytest.fixture(autouse=True)
-def _students_in_free_trial(monkeypatch):
-    """Challenges are a Pro feature. These students signed up just now, so the free trial covers them."""
-    from app.services.site_settings_service import SiteSettingsService
+def _students_on_a_paid_plan(monkeypatch):
+    """Challenges are a paid feature (Plan 1 or Plan 2): these students count as subscribed."""
+    from app.services import free_plan
 
-    async def trial_days(self) -> int:
-        return 7
+    async def plan_level(session, user) -> int:
+        return free_plan.PLAN_2
 
-    monkeypatch.setattr(SiteSettingsService, "get_free_trial_days", trial_days)
+    monkeypatch.setattr(free_plan, "plan_level", plan_level)
 
 
 async def _seed(session: AsyncSession):

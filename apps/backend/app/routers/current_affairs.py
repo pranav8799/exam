@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case
 from sqlmodel import select, desc, func, asc
 from app.db.session import AsyncSession, get_async_session
-from app.core.deps import get_current_user, require_roles, require_admin_section
+from app.core.deps import require_current_affairs, require_roles, require_admin_section
 from app.db.models.enums import UserRole
 from app.db.models.user import User
 from app.db.models.current_affairs import ALL_KINDS, KIND_NEWS, CurrentAffair, CurrentAffairBookmark
@@ -12,8 +12,9 @@ from pydantic import BaseModel, ConfigDict
 import datetime as dt
 from datetime import datetime, timezone
 
+# In the app: Plan 2 students and staff only (see require_current_affairs).
 router = APIRouter(prefix="/current-affairs", tags=["Current Affairs"])
-# Unauthenticated, read-only feed for the public marketing site (SEO pages).
+# Unauthenticated, read-only feed for the public marketing site (SEO pages): headlines only, no article text.
 public_router = APIRouter(prefix="/public/current-affairs", tags=["Public — Current Affairs"])
 
 class CurrentAffairCreate(BaseModel):
@@ -106,7 +107,7 @@ async def list_current_affairs(
     date: Optional[dt.date] = Query(None, description="Only this day (YYYY-MM-DD)"),
     month: Optional[str] = Query(None, description="Only this month (YYYY-MM)"),
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_current_affairs)
 ):
     """Published items of one kind (or all), newest day first; within a day by section, then in the
     order of their PDF."""
@@ -125,7 +126,7 @@ async def list_current_affairs(
 async def current_affairs_index(
     kind: str = Query(..., description="news, prelims, mains, one_liner, or all"),
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_current_affairs),
 ):
     """Every published item of one kind (or all) without its text: which days have items (date
     picker, previous/next day) and the month-wise archive."""
@@ -147,7 +148,7 @@ class CurrentAffairBookmarkRead(CurrentAffairRead):
 @router.get("/bookmarks", response_model=List[CurrentAffairBookmarkRead])
 async def list_current_affair_bookmarks(
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_current_affairs),
 ):
     """The signed-in student's saved articles, most recently saved first (unpublished ones are left out)."""
     stmt = (
@@ -167,7 +168,7 @@ async def list_current_affair_bookmarks(
 async def add_current_affair_bookmark(
     id: int,
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_current_affairs),
 ):
     affair = await session.get(CurrentAffair, id)
     if not affair or not affair.is_published:
@@ -188,7 +189,7 @@ async def add_current_affair_bookmark(
 async def remove_current_affair_bookmark(
     id: int,
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_current_affairs),
 ):
     existing = (await session.exec(
         select(CurrentAffairBookmark).where(
@@ -208,7 +209,7 @@ async def current_affair_pyqs(
     language: str = Query("en"),
     limit: int = Query(50, ge=1, le=50),
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_current_affairs),
 ):
     """PYQs with the same Subject › Microtheme › Nano-Theme as this item (match = "exact"); if there
     are none, those of the same Subject › Microtheme (match = "microtheme"); else none."""
@@ -237,7 +238,7 @@ async def current_affair_pyqs(
 async def get_current_affair(
     id: int,
     session: AsyncSession = Depends(get_async_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_current_affairs)
 ):
     affair = await session.get(CurrentAffair, id)
     is_staff = current_user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
@@ -287,11 +288,11 @@ async def delete_current_affair(
 
 
 class PublicCurrentAffair(BaseModel):
+    """A headline for the public site. The article itself is part of Plan 2, so its text is never sent here."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     title: str
-    content: str
     topic: Optional[str]
     subtopic: Optional[str]
     date: dt.date

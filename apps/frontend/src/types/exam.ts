@@ -394,7 +394,7 @@ export interface SegregatedAggregates {
 }
 
 export interface PsychometricReport {
-  /** Free plan: only the score and per-question review were sent; the analysis is part of Pro. */
+  /** Free questions used up: only the score and per-question review were sent; the analysis is locked. */
   analysis_locked?: boolean;
   is_cumulative?: boolean;
   exam_timeline?: ExamTimelineItem[];
