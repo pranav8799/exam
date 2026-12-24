@@ -48,7 +48,9 @@ class GeminiEmbedder:
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY is required to generate embeddings.")
 
-        url = f"{self.base_url}?key={self.api_key}"
+        # Key in a header, not the URL: HTTP clients log request URLs
+        url = self.base_url
+        headers = {"x-goog-api-key": self.api_key}
         payload = {
             "content": {
                 "parts": [{"text": clean_text}]
@@ -64,7 +66,7 @@ class GeminiEmbedder:
         try:
             for attempt in range(1, max_retries + 1):
                 try:
-                    resp = await client.post(url, json=payload)
+                    resp = await client.post(url, json=payload, headers=headers)
                     if resp.status_code == 200:
                         data = resp.json()
                         values = data.get("embedding", {}).get("values")
@@ -121,7 +123,8 @@ class GeminiEmbedder:
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY is required to generate embeddings.")
 
-        batch_url = f"https://generativelanguage.googleapis.com/v1beta/{self.model}:batchEmbedContents?key={self.api_key}"
+        batch_url = f"https://generativelanguage.googleapis.com/v1beta/{self.model}:batchEmbedContents"
+        headers = {"x-goog-api-key": self.api_key}
         async with httpx.AsyncClient(timeout=120.0) as client:
             for start in range(0, len(todo), chunk_size):
                 chunk = todo[start:start + chunk_size]
@@ -134,7 +137,7 @@ class GeminiEmbedder:
                 vectors = None
                 for attempt in range(1, max_retries + 1):
                     try:
-                        resp = await client.post(batch_url, json=payload)
+                        resp = await client.post(batch_url, json=payload, headers=headers)
                     except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as net_err:
                         self.last_failure = ProviderFailure("gemini", None, str(net_err))
                         logger.warning(f"Network error on batch embed: {net_err}. Retrying (attempt {attempt}/{max_retries})")
