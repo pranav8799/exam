@@ -2,8 +2,8 @@
 
 Astro site for the public, indexable pages on examplanner.in: `/`, `/about`, `/contact`, `/pricing`,
 `/exams/*`, `/current-affairs/*`, `/privacy`, `/terms`, `/refund-policy`, sitemaps and `robots.txt`.
-Everything else (the app) is the React SPA in `apps/frontend`; host nginx routes by path
-(`deploy/nginx/examplanner.in.conf`).
+Everything else (the app) is the React SPA in `apps/frontend`. In production the `web` service's nginx sends these
+paths here (`MARKETING_UPSTREAM`); on your own server, `deploy/nginx/examplanner.in.conf` does it.
 
 - **Landing sections are shared**: `src/pages/index.astro` renders `apps/frontend/src/components/landing/*`
   via the `@app` alias. Static sections ship zero JS; interactive ones are islands (`src/islands/*`), and
@@ -11,6 +11,8 @@ Everything else (the app) is the React SPA in `apps/frontend`; host nginx routes
 - **Static vs server-rendered**: most pages are prerendered at build time. `/pricing`, `/current-affairs/*`
   and the sitemaps render per request from the backend (`API_URL`, default `http://127.0.0.1:8000`) with a
   5-minute in-process cache.
+- **Current affairs show headlines only.** The full article is part of Plan 2, so the public API sends no article
+  text. `/pricing` lists Free, Plan 1 and Plan 2, with prices from the backend.
 - **Content**: exam guides live in `src/content/exams/*.md`, legal pages in `src/content/legal/*.md`.
   Legal pages are served `noindex` and kept out of the sitemap until `reviewed: true` is set.
 - **SEO head**: `src/layouts/BaseLayout.astro` (title, description, canonical, OG/Twitter, JSON-LD).

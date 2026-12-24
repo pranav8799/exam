@@ -10,7 +10,7 @@ ExamPlanner (examplanner.in) is a practice and analytics platform for competitiv
 | `apps/frontend` | Student, teacher and admin web app | React 18, Vite | 3000 |
 | `apps/marketing` | Public SEO pages (home, pricing, exams, current affairs, legal) | Astro (SSR) | 4321 |
 | `apps/superadmin` | Separate Super Admin app | React 18, Vite | 3001 |
-| `deploy/nginx` | Host nginx config for examplanner.in | nginx | |
+| `deploy/nginx` | Host nginx config for running on your own server | nginx | |
 | `docs/`, `specs/` | Specs, architecture and onboarding notes | | |
 
 `apps/frontend` and `apps/superadmin` are npm workspaces of the root `package.json`.
@@ -70,6 +70,20 @@ uv run worker.py
 
 To create a Super Admin, run `uv run python -m app.scripts.init_superadmin` from `apps/backend` with `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` set. See [docs/SUPERADMIN_APP_AND_STAFF_ONBOARDING.md](docs/SUPERADMIN_APP_AND_STAFF_ONBOARDING.md).
 
+## Plans and access
+
+| | Free | Plan 1 | Plan 2 |
+| --- | --- | --- | --- |
+| Price | ₹0 | ₹199/month or ₹1,799/year | ₹299/month or ₹2,499/year |
+| PYQ Simulation (tests) | 100 questions, one time | Unlimited | Unlimited |
+| Analyse & Practice PYQs | 25 questions, one time | Unlimited | Unlimited |
+| Analytics | While any free question is left | Yes | Yes |
+| Study planner, challenges | No | Yes | Yes |
+| Current affairs | Headlines on the public site | Headlines on the public site | Full articles |
+| Mistake notebook, bookmarks | Yes | Yes | Yes |
+
+There is no free trial, and free questions never reset. The rules live in [free_plan.py](apps/backend/app/services/free_plan.py), and migration `085_two_plan_model` creates the plans. Details: [premium_flow_readme.md](premium_flow_readme.md).
+
 ## Authentication
 
 - **Students** sign in with email and password, or with **Google**. Google sign-in goes through Clerk, and **Clerk is used for nothing else.** The frontend sends the Clerk token once to `POST /api/v1/auth/clerk-exchange`. The backend verifies it against our Clerk instance, reads the user's verified Google email from Clerk's API, and issues its own session tokens. Email fields sent by the browser are ignored.
@@ -84,33 +98,48 @@ cd apps/backend
 uv run pytest tests
 ```
 
-The tests use in-memory SQLite and don't need Postgres. Two test files, `test_auth.py` and `test_bookmarks.py`, can fail with a connection error when the whole suite runs together, because another test module clears their database override. They pass when run on their own.
+Most tests use in-memory SQLite. Known failures that don't point to a bug in your change:
 
-Frontend type-check and build:
+- `test_admin_notifications.py` and `test_bookmarks.py` need a running Postgres (`DATABASE_URL`).
+- `test_llm_factory.py` expects the default Gemini model, so it fails if your `.env` sets another one.
+- `test_auth.py` (refresh token), `test_exam_deletion_and_overwrite.py` (delete endpoint) and `test_reminders_search_mistakes.py` (search, mistake notebook) each have tests that currently fail and still need fixing.
+
+Type-check and build the web apps:
 
 ```bash
 npm run build --workspace apps/frontend
+npm run build --workspace apps/superadmin
+cd apps/marketing && npm run build
 ```
 
 ## Deployment
 
-On pushes to the configured branches, GitHub Actions ([.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)) builds Docker images and publishes them to GHCR. The server runs them with [docker-compose.prod.yml](docker-compose.prod.yml):
+Production runs on Railway. **Every push to `main` deploys**, so `main` must always be ready to go live. Do the work on a branch, run the tests and builds above, then merge.
 
-| Service | Bound to | Notes |
+| Railway service | Built from | Rebuilds when these change |
 | --- | --- | --- |
-| `api` | `127.0.0.1:8000` | Reached only through the web container's nginx (`/api/`) |
-| `web` | `127.0.0.1:3000` | SPA plus API proxy, with per-IP rate limits on solution endpoints |
-| `marketing` | `127.0.0.1:3020` | Astro SSR |
-| `superadmin` | `127.0.0.1:3010` | Put it behind its own host with TLS and an IP allowlist or VPN |
+| `api` | `apps/backend` | `apps/backend/**` |
+| `worker` | `apps/backend`, Celery queue `extraction` | `apps/backend/**` |
+| `worker-translation` | `apps/backend`, Celery queues `translation,celery` | `apps/backend/**` |
+| `web` | `apps/frontend` (examplanner.in) | `apps/frontend/**` |
+| `marketing` | `apps/marketing` | `apps/marketing/**`, `apps/frontend/src/**` |
+| `superadmin` | `apps/superadmin` (superadmin.examplanner.in) | `apps/superadmin/**` |
 
-The host nginx ([deploy/nginx/examplanner.in.conf](deploy/nginx/examplanner.in.conf)) terminates TLS and routes marketing paths to `marketing` and everything else to `web`. Keep every container port on `127.0.0.1`. Docker's published ports bypass `ufw`, so the bind address is what keeps them private.
+Postgres, Redis and the uploads bucket are also on Railway.
+
+- **Migrations** run on their own: `api` runs `alembic upgrade head` before each release. If a migration fails, the release stops and the previous version stays live. Keep a single migration head (`uv run alembic heads`).
+- **Undo a bad release**: roll back the service to its previous deployment in Railway, then revert the commit on `main`. A rollback doesn't undo a migration.
+- **Queues**: the two worker start commands are set in Railway, not in the repo.
+- **Settings** (variables) are set per service in Railway. Never commit them.
+
+To run on your own server instead, use [docker-compose.prod.yml](docker-compose.prod.yml) with the host nginx config in [deploy/nginx/examplanner.in.conf](deploy/nginx/examplanner.in.conf). Keep every container port on `127.0.0.1`: Docker's published ports bypass `ufw`.
 
 Production checklist:
 
 - `ENVIRONMENT=production` and a long random `SECRET_KEY`. The API refuses to start in production with the default key.
 - `CLERK_SECRET_KEY` set, otherwise Google sign-in returns 503. `CLERK_AUTHORIZED_PARTIES=https://examplanner.in` is optional but recommended.
 - `COOKIE_SECURE=true` when served over HTTPS.
-- Run `alembic upgrade head` before starting a new API image.
+- Outside Railway, run `alembic upgrade head` before starting a new API image.
 
 ## Running the admin
 
@@ -134,6 +163,8 @@ Deleting a paper (**Upload & Exam Pipeline** → delete, or **Overwrite** on re-
 
 ## More docs
 
+- App READMEs: [backend](apps/backend/README.md), [frontend](apps/frontend/README.md), [marketing](apps/marketing/README.md), [superadmin](apps/superadmin/README.md)
+- [premium_flow_readme.md](premium_flow_readme.md): plans, payments and discounts
 - [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md): product overview
 - [docs/architecture_diagram.md](docs/architecture_diagram.md) and [docs/database_diagram.md](docs/database_diagram.md)
 - [docs/BRANCHING_STRATEGY.md](docs/BRANCHING_STRATEGY.md)

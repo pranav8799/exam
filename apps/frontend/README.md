@@ -1,32 +1,39 @@
-# React + TypeScript + Vite
+# ExamPlanner web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 18 and Vite app for students, teachers and admins (examplanner.in). The public pages are in [apps/marketing](../marketing/README.md), and Super Admins use [apps/superadmin](../superadmin/README.md). Setup and deployment are in the [main README](../../readme.md).
 
-Currently, two official plugins are available:
+## Run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From the repo root:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev --workspace apps/frontend      # http://localhost:3000, proxies /api to :8000
+npm run build --workspace apps/frontend    # type-check and build
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `src/pages/` | One component per screen |
+| `src/components/` | Shared, student, admin and landing components. Marketing also renders `components/landing/` |
+| `src/services/` | API calls |
+| `src/utils/access.ts` | What the signed-in student's plan opens |
+| `src/i18n/` | Interface and exam text in other languages |
+| `nginx.conf`, `docker-entrypoint.d/` | Production web server: serves the app, proxies `/api`, routes marketing pages |
+
+The app hides or locks features by plan, but the backend makes the real decision on every request.
+
+## Settings
+
+Read at build time from the repo-root `.env`; `apps/frontend/.env` can override them.
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Google sign-in. Must match the API's `CLERK_SECRET_KEY` |
+| `VITE_SUPERADMIN_URL` | Where Super Admins are sent to sign in |
+| `VITE_MARKETING_ORIGIN` | Marketing site address in development (default `http://localhost:4321`) |
+| `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` | Error tracking. Off when the DSN is empty |
+
+The production container also needs `API_UPSTREAM` (the API's address), and `MARKETING_UPSTREAM` to route the marketing pages.

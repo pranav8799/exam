@@ -2,11 +2,28 @@
 
 This document outlines the end-to-end architecture and logic for the Premium ("Pro") membership features within the Exam Planner application. It serves as a guide to understanding how plans are structured, how users interact with premium content, and how administrators manage subscriptions, discounts, and overrides.
 
+## Current Plans
+
+| Plan code | Name | Price | Level |
+| --- | --- | --- | --- |
+| `PLAN1_MONTHLY` | Plan 1 | ₹199/month | 1 |
+| `PLAN1_YEARLY` | Plan 1 | ₹1,799/year | 1 |
+| `PLAN2_MONTHLY` | Plan 2 | ₹299/month | 2 |
+| `PLAN2_YEARLY` | Plan 2 | ₹2,499/year | 2 |
+
+*   **Free**: 100 test questions and 25 practice questions, one time. Analytics stays open while any of them are left. There is no free trial.
+*   **Plan 1**: unlimited questions, analytics, study planner and challenges.
+*   **Plan 2**: everything in Plan 1, plus current affairs.
+*   **Level**: stored in the plan's `metadata_json.level`. A plan without a level counts as Plan 2, so students on the older Pro plans keep every feature until their subscription ends.
+*   **Upgrades**: moving from Plan 1 to Plan 2 starts straight away. Buying the same or a lower level adds the new period after the current one ends.
+
+The rules are in `apps/backend/app/services/free_plan.py`.
+
 ## 1. Core Concepts & Models
 
 The Premium system revolves around three primary entities:
 
-*   **Subscription Plan (`SubscriptionPlan`)**: Defines what is being sold (e.g., "Pro Monthly", "Pro Annual"). Plans have a base price, a billing interval (monthly, yearly, lifetime), and are linked to specific features.
+*   **Subscription Plan (`SubscriptionPlan`)**: Defines what is being sold (e.g., "Plan 1" billed monthly). Plans have a base price, a billing interval (monthly, yearly, lifetime), and are linked to specific features.
 *   **User Subscription (`UserSubscription`)**: Represents a specific user's active, past, or cancelled subscription. This records the exact price they paid, the duration of their access (start/end dates), and the current status (e.g., `ACTIVE`, `CANCELLED`, `EXPIRED`).
 *   **Discount Offer (`DiscountOffer`)**: Allows for promotional pricing. Discounts can be percentage-based (e.g., 20% off) or flat-amount (e.g., ₹500 off), and can be public (reusable codes) or private (targeted).
 
@@ -40,7 +57,7 @@ How a standard user interacts with the premium system:
 
 1.  **Viewing Options**: The user views available (active) plans and their associated features via the frontend (which calls the core backend `GET /plans` endpoint).
 2.  **Applying Promos**: Before checkout, the user can input a promo code. The system validates the code against the `DiscountOffer` rules (is it expired? has the usage limit been reached? is it applicable to the selected plan?) and returns the newly calculated discounted price.
-3.  **Checkout & Payment (Gateway)**: *[Note: The external payment gateway integration (like Razorpay/Stripe) is managed by the core microservice, not the admin service.]* The user completes the transaction.
+3.  **Checkout & Payment (Gateway)**: The user pays through Cashfree (`apps/backend/app/services/cashfree_service.py`).
 4.  **Activation**: Upon successful payment, a `UserSubscription` record is created (with `source = PAYMENT`), and a `DiscountRedemption` record is created if a promo code was used.
 5.  **Access Verification**: When the user tries to access premium features (like starting a Pro-only mock exam), the system checks if they have a `UserSubscription` where `status == ACTIVE` and the current date falls between `current_period_start` and `current_period_end`.
 
