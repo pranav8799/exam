@@ -1,5 +1,6 @@
 import os
 from typing import Optional
+from urllib.parse import urlsplit
 from app.cache.base import BaseCache
 from app.cache.redis_cache import RedisCache
 from app.cache.memory_cache import InMemoryCache
@@ -11,6 +12,19 @@ from app.config.logger import setup_logger
 logger = setup_logger("CacheFactory")
 
 _global_cache: Optional[BaseCache] = None
+
+
+def _redis_location(redis_url: str) -> str:
+    """host:port/db for log lines. Never includes the username, password or query string."""
+    try:
+        parts = urlsplit(redis_url)
+        # An "@" outside the host part means an unescaped password was split into the wrong pieces
+        if not parts.hostname or ("@" in redis_url and "@" not in parts.netloc):
+            return "address hidden"
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.hostname}{port}{parts.path}"
+    except ValueError:
+        return "address hidden"
 
 
 def get_cache() -> BaseCache:
@@ -50,7 +64,7 @@ def get_cache() -> BaseCache:
 
     if settings.ENABLE_MEMORY_CACHE_FALLBACK:
         logger.info(
-            f"⚡ [CACHE_INIT] Redis Cache with In-Memory LRU Fallback enabled (Redis: {settings.REDIS_CACHE_URL}, Memory Max: {settings.CACHE_IN_MEMORY_MAX_SIZE})."
+            f"⚡ [CACHE_INIT] Redis Cache with In-Memory LRU Fallback enabled (Redis: {_redis_location(settings.REDIS_CACHE_URL)}, Memory Max: {settings.CACHE_IN_MEMORY_MAX_SIZE})."
         )
         _global_cache = FallbackCache(
             primary=redis_instance,
@@ -59,7 +73,7 @@ def get_cache() -> BaseCache:
         )
     else:
         logger.info(
-            f"⚡ [CACHE_INIT] Direct Redis Cache enabled (Redis: {settings.REDIS_CACHE_URL}, Fallback: Disabled)."
+            f"⚡ [CACHE_INIT] Direct Redis Cache enabled (Redis: {_redis_location(settings.REDIS_CACHE_URL)}, Fallback: Disabled)."
         )
         _global_cache = redis_instance
 
