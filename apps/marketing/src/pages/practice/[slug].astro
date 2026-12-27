@@ -11,6 +11,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { breadcrumbLd } from '../../lib/jsonld';
 import { api, type PyqAnalysis } from '../../lib/api';
+import { questionsPath } from '../../lib/questions';
 
 export const prerender = false;
 
@@ -83,6 +84,7 @@ const description = `Free ${d.shortName} previous year question practice: take a
         <a href="#year-wise">📅 Year-wise</a>
         <a href="#subject-wise">📚 Subject-wise</a>
         <a href="#frequency">📈 Frequency analysis</a>
+        {d.questionPages && <a href={questionsPath(entry.id)}>✅ PYQs with answers</a>}
       </nav>
 
       {!hasData && (

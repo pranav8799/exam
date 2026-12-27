@@ -5,6 +5,7 @@ name: UPSC Civil Services Examination
 shortName: UPSC CSE
 examCode: upsccse
 practiceExam: UPSC Civil Services Examination
+questionPages: true
 icon: 🏛️
 order: 1
 updated: 2026-10-03

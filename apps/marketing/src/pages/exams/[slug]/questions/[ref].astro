@@ -1,0 +1,131 @@
+---
+/** One PYQ with its options, answer and explanation. The page that ranks when someone searches the question. */
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../../../components/Breadcrumbs.astro';
+import { api, NotFoundError, type PublicQuestion } from '../../../../lib/api';
+import { breadcrumbLd } from '../../../../lib/jsonld';
+import { renderMarkdown } from '../../../../lib/markdown';
+import { questionExam, questionPath, questionsPath, shorten, unavailable, yearPath } from '../../../../lib/questions';
+import { absoluteUrl, excerpt } from '../../../../lib/site';
+
+export const prerender = false;
+
+const entry = await questionExam(Astro.params.slug);
+const id = Number(Astro.params.ref?.match(/^(\d{1,15})(?:-|$)/)?.[1]);
+if (!entry || !id) return new Response(null, { status: 404 });
+const d = entry.data;
+
+let q: PublicQuestion;
+try {
+  q = await api.publicQuestion(d.examCode, id);
+} catch (err) {
+  if (err instanceof NotFoundError) return new Response(null, { status: 404 });
+  console.error('questions: detail failed', err);
+  return unavailable();
+}
+
+// The id is authoritative; a stale or missing slug 301s to the canonical URL.
+const path = questionPath(entry.id, q);
+if (Astro.url.pathname !== path) return Astro.redirect(path, 301);
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+
+const paper = `${d.shortName}${q.year ? ` ${q.year}` : ''}`;
+const answer = q.options.find((o) => o.is_correct)!;
+// A short one-paragraph question is the heading itself; longer ones get a short heading and the full text below.
+const isShort = !q.question_md.includes('\n') && q.title.length <= 200;
+// "Match List-I with List-II" questions all start alike, so their topic goes first
+const lead = q.topic && q.question_md.includes('|') ? `${q.topic}: ` : '';
+const title = `${lead}${shorten(q.title, 90 - Math.min(lead.length, 40))} | ${paper} Q${q.number}`;
+const description = shorten(`Answer: (${answer.label}) ${answer.text}. ${excerpt(q.solution_md, 300)}`, 158);
+const practice = new URLSearchParams({ exam: d.practiceExam, locked: 'true', count: '10' });
+if (q.subject) practice.set('subject', q.subject);
+if (q.subject && q.topic) practice.set('topic', q.topic);
+
+const crumbs = [
+  { name: 'Home', path: '/' },
+  { name: d.shortName, path: `/exams/${entry.id}` },
+  { name: 'PYQs with answers', path: questionsPath(entry.id) },
+  ...(q.year ? [{ name: String(q.year), path: yearPath(entry.id, q.year) }] : []),
+  { name: `Question ${q.number}`, path },
+];
+const optionLd = (o: PublicQuestion['options'][number]) => ({ '@type': 'Answer', text: o.text, position: q.options.indexOf(o) });
+const jsonLd = [
+  breadcrumbLd(crumbs),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Quiz',
+    name: `${paper} Question ${q.number}`,
+    url: absoluteUrl(path),
+    inLanguage: 'en-IN',
+    isAccessibleForFree: true,
+    dateModified: q.updated_at,
+    about: [q.subject, q.topic].filter(Boolean).map((name) => ({ '@type': 'Thing', name })),
+    hasPart: {
+      '@type': 'Question',
+      eduQuestionType: 'Multiple choice',
+      text: q.title,
+      suggestedAnswer: q.options.filter((o) => !o.is_correct).map(optionLd),
+      acceptedAnswer: { ...optionLd(answer), answerExplanation: { '@type': 'Comment', text: excerpt(q.solution_md, 1000) } },
+    },
+  },
+];
+---
+
+<BaseLayout title={title} description={description} canonical={path} type="article" jsonLd={jsonLd}>
+  <section class="landing-section-padding mk-page-hero">
+    <div class="landing-container mk-narrow">
+      <Breadcrumbs items={crumbs} />
+      <div class="section-label">{paper} · Question {q.number}</div>
+      {isShort ? (
+        <h1 class="mk-q-title">{q.title}</h1>
+      ) : (
+        <>
+          <h1 class="mk-q-title">{lead}{shorten(q.title, 110)}</h1>
+          <div class="prose mk-q-text" set:html={renderMarkdown(q.question_md)} />
+        </>
+      )}
+
+      <ul class="mk-q-options" aria-label="Options">
+        {q.options.map((o) => (
+          <li class:list={['mk-card', { 'is-correct': o.is_correct }]}>
+            <b>({o.label})</b>
+            <span>{o.text}</span>
+            {o.is_correct && <em>✓ Correct answer</em>}
+          </li>
+        ))}
+      </ul>
+
+      <h2 class="mk-q-h2">Answer and explanation</h2>
+      <p class="mk-q-answer">The correct answer is <b>({answer.label}) {answer.text}</b></p>
+      <div class="prose" set:html={renderMarkdown(q.solution_md)} />
+
+      <section class="mk-card mk-q-cta">
+        <h2>Practise {q.topic ?? q.subject ?? d.shortName} questions</h2>
+        <p>Take a free 10-question test on this topic. No sign-up needed.</p>
+        <a href={`/guest-exam?${practice}`} class="btn btn-primary touch-target">Start free test</a>
+      </section>
+
+      {q.related.length > 0 && (
+        <>
+          <h2 class="mk-q-h2">Related previous year questions</h2>
+          <ul class="mk-q-list">
+            {q.related.map((r) => (
+              <li>
+                <a href={questionPath(entry.id, r)} class="mk-card mk-q-item">
+                  <strong>{shorten(r.title, 160)}</strong>
+                  <span>{[`${d.shortName} ${r.year ?? ''}`.trim(), r.topic].filter(Boolean).join(' · ')}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <nav class="mk-q-pager" aria-label="Questions in this paper">
+        {q.previous && <a href={questionPath(entry.id, q.previous)} rel="prev">← Question {q.previous.number}</a>}
+        {q.year && <a href={yearPath(entry.id, q.year)}>All {paper} questions</a>}
+        {q.next && <a href={questionPath(entry.id, q.next)} rel="next">Question {q.next.number} →</a>}
+      </nav>
+    </div>
+  </section>
+</BaseLayout>

@@ -53,6 +53,26 @@ export interface PyqAnalysis {
   topics: { subject: string; topic: string; questions: number; years: number[]; years_count: number }[];
 }
 
+/** A PYQ that has its own public page. `title` is the whole question as one line of plain text. */
+export interface PublicQuestionSummary {
+  id: number;
+  number: number;
+  year: number | null;
+  subject: string | null;
+  topic: string | null;
+  title: string;
+  updated_at: string;
+}
+
+export interface PublicQuestion extends PublicQuestionSummary {
+  question_md: string;
+  options: { label: string; text: string; is_correct: boolean }[];
+  solution_md: string;
+  previous: PublicQuestionSummary | null;
+  next: PublicQuestionSummary | null;
+  related: PublicQuestionSummary[];
+}
+
 export class NotFoundError extends Error {}
 
 async function get<T>(path: string): Promise<T> {
@@ -89,5 +109,14 @@ export const api = {
   pyqAnalysis: (code: string) =>
     cached(`pyq-analysis:${code}`, FIVE_MIN, () =>
       get<PyqAnalysis>(`/public/exams/${encodeURIComponent(code)}/pyq-analysis`),
+    ),
+  /** Every question of the exam that has a public page, newest paper first */
+  publicQuestions: (code: string) =>
+    cached(`public-questions:${code}`, FIVE_MIN, () =>
+      get<{ items: PublicQuestionSummary[] }>(`/public/exams/${encodeURIComponent(code)}/questions`).then((r) => r.items),
+    ),
+  publicQuestion: (code: string, id: number) =>
+    cached(`public-question:${code}:${id}`, FIVE_MIN, () =>
+      get<PublicQuestion>(`/public/exams/${encodeURIComponent(code)}/questions/${id}`),
     ),
 };
