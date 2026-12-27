@@ -1,0 +1,63 @@
+---
+/** One paper's PYQs, each linking to its own page. */
+import BaseLayout from '../../../../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../../../../components/Breadcrumbs.astro';
+import { api, type PublicQuestionSummary } from '../../../../../lib/api';
+import { breadcrumbLd } from '../../../../../lib/jsonld';
+import { questionExam, questionPath, questionsPath, shorten, unavailable, yearPath } from '../../../../../lib/questions';
+
+export const prerender = false;
+
+const entry = await questionExam(Astro.params.slug);
+if (!entry) return new Response(null, { status: 404 });
+const d = entry.data;
+
+let all: PublicQuestionSummary[];
+try {
+  all = await api.publicQuestions(d.examCode);
+} catch (err) {
+  console.error('questions: year list failed', err);
+  return unavailable();
+}
+const questions = all.filter((q) => String(q.year) === Astro.params.year);
+if (!questions.length) return new Response(null, { status: 404 });
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+
+const year = Number(Astro.params.year);
+const otherYears = [...new Set(all.map((q) => q.year))].filter((y): y is number => !!y && y !== year);
+const path = yearPath(entry.id, year);
+const crumbs = [
+  { name: 'Home', path: '/' },
+  { name: d.shortName, path: `/exams/${entry.id}` },
+  { name: 'PYQs with answers', path: questionsPath(entry.id) },
+  { name: String(year), path },
+];
+const title = `${d.shortName} ${year} Questions with Answers`;
+const description = `${questions.length} questions from the ${d.shortName} ${year} paper with the correct answer and a full explanation for each. Free to read.`;
+---
+
+<BaseLayout title={title} description={description} canonical={path} jsonLd={breadcrumbLd(crumbs)}>
+  <section class="landing-section-padding mk-page-hero">
+    <div class="landing-container mk-narrow">
+      <Breadcrumbs items={crumbs} />
+      <div class="section-label">{d.icon} {d.shortName}</div>
+      <h1 class="section-heading mk-q-h1">{title}</h1>
+      <p class="mk-q-lead">{questions.length} questions from this paper with an answer and explanation.</p>
+      <ul class="mk-q-list">
+        {questions.map((q) => (
+          <li>
+            <a href={questionPath(entry.id, q)} class="mk-card mk-q-item">
+              <strong>Q{q.number}. {shorten(q.title, 180)}</strong>
+              <span>{[q.subject, q.topic].filter(Boolean).join(' · ')}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {otherYears.length > 0 && (
+        <nav class="mk-q-more" aria-label="Other years">
+          Other years: {otherYears.map((y) => <a href={yearPath(entry.id, y)}>{y}</a>)}
+        </nav>
+      )}
+    </div>
+  </section>
+</BaseLayout>

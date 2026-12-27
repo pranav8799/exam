@@ -1,0 +1,65 @@
+---
+/** All PYQs with public pages for one exam, by year: the hub that links crawlers and readers to every paper. */
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../../../components/Breadcrumbs.astro';
+import { api, type PublicQuestionSummary } from '../../../../lib/api';
+import { breadcrumbLd } from '../../../../lib/jsonld';
+import { questionExam, questionsPath, unavailable, yearPath } from '../../../../lib/questions';
+
+export const prerender = false;
+
+const entry = await questionExam(Astro.params.slug);
+if (!entry) return new Response(null, { status: 404 });
+const d = entry.data;
+
+let questions: PublicQuestionSummary[];
+try {
+  questions = await api.publicQuestions(d.examCode);
+} catch (err) {
+  console.error('questions: list failed', err);
+  return unavailable();
+}
+if (!questions.length) return new Response(null, { status: 404 });
+Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+
+const byYear = new Map<number, PublicQuestionSummary[]>();
+for (const q of questions) if (q.year) byYear.set(q.year, [...(byYear.get(q.year) ?? []), q]);
+const years = [...byYear].sort(([a], [b]) => b - a);
+const topSubjects = (list: PublicQuestionSummary[]) => {
+  const counts = new Map<string, number>();
+  for (const q of list) if (q.subject) counts.set(q.subject, (counts.get(q.subject) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name).join(', ');
+};
+
+const path = questionsPath(entry.id);
+const crumbs = [
+  { name: 'Home', path: '/' },
+  { name: 'Exams', path: '/exams' },
+  { name: d.shortName, path: `/exams/${entry.id}` },
+  { name: 'PYQs with answers', path },
+];
+const title = `${d.shortName} Previous Year Questions with Answers`;
+const description = `${questions.length} ${d.shortName} previous year questions with the correct answer and a full explanation, year by year. Free to read.`;
+---
+
+<BaseLayout title={title} description={description} canonical={path} jsonLd={breadcrumbLd(crumbs)}>
+  <section class="landing-section-padding mk-page-hero">
+    <div class="landing-container mk-narrow">
+      <Breadcrumbs items={crumbs} />
+      <div class="section-label">{d.icon} {d.shortName}</div>
+      <h1 class="section-heading mk-q-h1">{title}</h1>
+      <p class="mk-q-lead">{questions.length.toLocaleString('en-IN')} questions from {years.length} papers, each with its answer and explanation. Pick a year.</p>
+      <ul class="mk-q-list">
+        {years.map(([year, list]) => (
+          <li>
+            <a href={yearPath(entry.id, year)} class="mk-card mk-q-item">
+              <strong>{d.shortName} {year}</strong>
+              <span>{list.length} questions · mostly {topSubjects(list)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p class="mk-q-more"><a href={`/practice/${entry.id}`}>Practise these as a free test →</a></p>
+    </div>
+  </section>
+</BaseLayout>

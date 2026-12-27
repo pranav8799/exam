@@ -3,6 +3,7 @@ import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { breadcrumbLd } from '../../lib/jsonld';
+import { questionsPath } from '../../lib/questions';
 import { SITE, absoluteUrl } from '../../lib/site';
 
 export async function getStaticPaths() {
@@ -58,6 +59,7 @@ const jsonLd = [
       </p>
       <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:40px">
         <a href={practiceHref} class="btn btn-primary anim-glow touch-target" style="padding:14px 28px">Practise {d.shortName} PYQs free</a>
+        {d.questionPages && <a href={questionsPath(entry.id)} class="btn btn-ghost touch-target" style="padding:14px 28px">PYQs with answers</a>}
         <a href="/signup" class="btn btn-ghost touch-target" style="padding:14px 28px">Create free account</a>
       </div>
 

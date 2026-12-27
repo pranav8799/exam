@@ -12,6 +12,8 @@ const exams = defineCollection({
     examCode: z.string().optional(),
     /** Exam type name as configured in the admin panel; used for the free practice link. */
     practiceExam: z.string(),
+    /** Publish one indexable page per PYQ under /exams/{slug}/questions (needs examCode) */
+    questionPages: z.boolean().default(false),
     icon: z.string(),
     order: z.number(),
     updated: z.coerce.date(),

@@ -13,6 +13,10 @@ paths here (`MARKETING_UPSTREAM`); on your own server, `deploy/nginx/examplanner
   5-minute in-process cache.
 - **Current affairs show headlines only.** The full article is part of Plan 2, so the public API sends no article
   text. `/pricing` lists Free, Plan 1 and Plan 2, with prices from the backend.
+- **Question pages** (`/exams/{exam}/questions`, `/year/{year}`, `/{id}-{slug}`, `sitemap-questions.xml`): one
+  page per PYQ with its answer and solution, rendered per request. Turned on per exam with `questionPages: true` in
+  the exam's frontmatter (only UPSC CSE for now). The backend decides which questions are good enough for a page
+  (`apps/backend/app/services/public_questions.py`); the rest are 404 and not in the sitemap.
 - **Content**: exam guides live in `src/content/exams/*.md`, legal pages in `src/content/legal/*.md`.
   Legal pages are served `noindex` and kept out of the sitemap until `reviewed: true` is set.
 - **SEO head**: `src/layouts/BaseLayout.astro` (title, description, canonical, OG/Twitter, JSON-LD).

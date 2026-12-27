@@ -57,6 +57,7 @@ from app.routers.admin_grants import router as admin_grants_router
 from app.routers.admin_grants import router as admin_grants_router
 from app.routers.public_plans import router as public_plans_router
 from app.routers.public_exams import router as public_exams_router
+from app.routers.public_questions import router as public_questions_router
 from app.routers.payments import router as payments_router
 
 @asynccontextmanager
@@ -308,6 +309,7 @@ app.include_router(discounts_public_router, prefix=settings.API_V1_STR)
 app.include_router(admin_grants_router, prefix=settings.API_V1_STR)
 app.include_router(public_plans_router, prefix=settings.API_V1_STR)
 app.include_router(public_exams_router, prefix=settings.API_V1_STR)
+app.include_router(public_questions_router, prefix=settings.API_V1_STR)
 app.include_router(payments_router, prefix=settings.API_V1_STR)
 
 

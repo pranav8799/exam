@@ -113,3 +113,27 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
   .hm-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; gap: 6px; }
   .hm-tab { padding: 8px 6px; font-size: 13px; line-height: 1.25; white-space: normal; }
 }
+
+/* PYQ pages (/exams/{exam}/questions/...) */
+.mk-q-h1 { font-weight: 800; color: var(--text-main); margin-bottom: 12px; }
+.mk-q-lead { color: var(--text-muted); margin: 0 0 24px; line-height: 1.6; }
+.mk-q-title { font-size: clamp(1.3rem, 1.6vw + 0.8rem, 1.75rem); font-weight: 800; line-height: 1.35; color: var(--text-main); margin: 0 0 20px; }
+.mk-q-text { margin-bottom: 20px; }
+.mk-q-h2 { font-size: 1.3rem; font-weight: 800; color: var(--text-main); margin: 40px 0 12px; }
+.mk-q-options { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.mk-q-options li { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 14px 16px; border-radius: 12px; color: var(--text-main); }
+.mk-q-options span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mk-q-options em { font-style: normal; font-weight: 700; font-size: 13.5px; color: var(--status-success); }
+.mk-q-options .is-correct { border-color: var(--status-success); }
+.mk-q-answer { font-size: 16.5px; color: var(--text-main); margin: 0 0 16px; }
+.mk-q-cta { margin-top: 40px; padding: 28px; border-radius: 16px; text-align: center; }
+.mk-q-cta h2 { font-size: 20px; font-weight: 800; color: var(--text-main); margin: 0 0 8px; }
+.mk-q-cta p { color: var(--text-muted); margin: 0 0 18px; }
+.mk-q-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.mk-q-item { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; text-decoration: none; color: var(--text-main); }
+.mk-q-item:hover { border-color: var(--primary-red); }
+.mk-q-item strong { font-weight: 600; line-height: 1.5; }
+.mk-q-item span { font-size: 13px; color: var(--text-muted); }
+.mk-q-more { margin-top: 28px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.mk-q-more a, .mk-q-pager a { color: var(--primary-red); }
+.mk-q-pager { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
