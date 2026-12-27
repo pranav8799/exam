@@ -125,6 +125,10 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; justif
 .mk-q-options span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mk-q-options em { font-style: normal; font-weight: 700; font-size: 13.5px; color: var(--status-success); }
 .mk-q-options .is-correct { border-color: var(--status-success); }
+/* Phones: the "Correct answer" label goes under the option instead of squeezing it */
+@media (max-width: 640px) {
+  .mk-q-options em { flex-basis: 100%; }
+}
 .mk-q-answer { font-size: 16.5px; color: var(--text-main); margin: 0 0 16px; }
 .mk-q-cta { margin-top: 40px; padding: 28px; border-radius: 16px; text-align: center; }
 .mk-q-cta h2 { font-size: 20px; font-weight: 800; color: var(--text-main); margin: 0 0 8px; }

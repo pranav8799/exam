@@ -3,6 +3,8 @@ import asyncio
 import uuid
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
 from pydantic import BaseModel
 
 from app.cache.base import BaseCache
@@ -10,7 +12,7 @@ from app.cache.memory_cache import InMemoryCache
 from app.cache.noop_cache import NoOpCache
 from app.cache.fallback_cache import FallbackCache
 from app.cache.redis_cache import RedisCache
-from app.cache.factory import get_cache, reset_cache_client
+from app.cache.factory import _redis_location, get_cache, reset_cache_client
 from app.cache.decorator import cached
 from app.cache.helpers import build_cache_key, generate_filter_hash
 
@@ -21,6 +23,36 @@ class TestCacheLayer(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         reset_cache_client()
+
+    def test_startup_log_never_contains_redis_password(self):
+        for fallback in (True, False):
+            settings = SimpleNamespace(
+                CACHE_ENABLED=True,
+                CACHE_TYPE="redis",
+                CACHE_IN_MEMORY_MAX_SIZE=10,
+                CACHE_DEFAULT_TTL_SECONDS=60,
+                ENABLE_MEMORY_CACHE_FALLBACK=fallback,
+                REDIS_CACHE_URL="redis://someuser:s3cret-pw@redis.internal:6379/1",
+            )
+            reset_cache_client()
+            with patch("app.cache.factory.get_settings", return_value=settings), patch(
+                "app.cache.factory.logger"
+            ) as log:
+                get_cache()
+            logged = " ".join(str(c) for c in log.mock_calls)
+            self.assertIn("redis.internal:6379/1", logged)
+            self.assertNotIn("s3cret-pw", logged)
+            self.assertNotIn("someuser", logged)
+
+    def test_redis_location_hides_credentials_in_odd_urls(self):
+        self.assertEqual(_redis_location("rediss://:p%40ss@h:6380/0?password=zzz"), "h:6380/0")
+        self.assertEqual(_redis_location("redis://localhost"), "localhost")
+        # An unescaped "/" or "#" in the password breaks URL parsing; print nothing from it.
+        for url in ("redis://u:pw/part@h:6379/1", "redis://u:pw#part@h:6379/1", "u:pw@h:6379", ""):
+            self.assertNotIn("pw", _redis_location(url))
+            self.assertNotIn("part", _redis_location(url))
+        for url in ("redis://u:1234/5@h:6379/1", "redis://u:1234#5@h:6379/1", "redis://u:1234?5@h:6379/1"):
+            self.assertEqual(_redis_location(url), "address hidden")
 
     async def test_in_memory_cache_basic_ops(self):
         cache = InMemoryCache(max_size=10, default_ttl=60)
