@@ -37,15 +37,19 @@ import {
   approveAndPublishExam,
   approveAllQuestions,
   fetchExamIntegrityQuestions,
+  invalidateExamReviewCache,
   ExamPipelineStatusItem,
   ExamIntegrityQuestionsResponse,
 } from '../../../services/adminService';
 import { ExamMarkingSchemeControl } from '../ExamMarkingSchemeControl';
+import { LanguagePdfPanel } from '../LanguagePdfPanel';
+import { PAPER_LANGUAGES, PaperLanguage } from '../../../services/languagePdfService';
 import { MissingQuestionsView } from './MissingQuestionsView';
 import { AddMissingQuestionModal } from '../modals/AddMissingQuestionModal';
 import { QuestionReviewCard, QuestionReviewSavePayload } from '../QuestionReviewCard';
 import { QuestionSimilarExplorer } from '../QuestionSimilarExplorer';
 import { cleanExamTitle } from '../../../utils/formatEnum';
+import { stripBold } from '../../../utils/boldText';
 import type { QuestionAsset } from '../../common/QuestionAssetImages';
 
 
@@ -59,6 +63,7 @@ interface QuestionOptionItem {
   why_tempting?: string | null;
   whats_actually_true?: string | null;
   closeness_score?: number | null;
+  translations?: Record<string, string>;
 }
 
 interface QuestionExplanationItem {
@@ -109,6 +114,7 @@ interface QuestionDetailItem {
   question_text: string;
   passage_id?: string;
   passage_text?: string | null;
+  translations?: Record<string, string>;
   subject_name?: string;
   topic_name?: string;
   subtopic_name?: string;
@@ -174,6 +180,10 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
 
   // Selected Exam for Review
   const [selectedExam, setSelectedExam] = useState<ExamPipelineStatusItem | any | null>(initialExam || null);
+  // Language of the question text being reviewed. The ref is what loading reads, so a switch applies at once.
+  const [reviewLanguage, setReviewLanguage] = useState<PaperLanguage>('en');
+  const reviewLanguageRef = useRef<PaperLanguage>('en');
+  const latestLoadRef = useRef(0);
   const lastHandledNavRef = useRef<any>(null);
   const lastSelectedExamIdRef = useRef<any>(null);
 
@@ -394,6 +404,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
     targetQuestionNumber?: number,
     targetQuestionId?: string | number
   ) => {
+    const loadNumber = ++latestLoadRef.current;
     setLoadingQuestions(true);
     try {
       const backendStatus =
@@ -411,8 +422,11 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
         10,
         backendStatus,
         targetQuestionNumber,
-        targetQuestionId
+        targetQuestionId,
+        reviewLanguageRef.current
       );
+      // A newer load (another page or language) has started: its answer is the one to show
+      if (loadNumber !== latestLoadRef.current) return;
 
       const items: QuestionDetailItem[] = (data.items || []).map((q: any) => {
         const primaryH = q.hierarchy && q.hierarchy.length > 0 ? q.hierarchy[0] : null;
@@ -437,6 +451,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
           question_text: q.question_text || '',
           passage_id: q.passage_id,
           passage_text: q.passage_text || null,
+          translations: q.translations || {},
           assets: q.assets || [],
           subject_name: (primaryH && primaryH.subject_name) || q.subject_name || '',
           topic_name: (primaryH && primaryH.topic_name) || q.topic_name || '',
@@ -451,6 +466,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
             why_tempting: opt.why_tempting || null,
             whats_actually_true: opt.whats_actually_true || null,
             closeness_score: opt.closeness_score,
+            translations: opt.translations || {},
           })),
           explanation: q.explanation
             ? {
@@ -553,7 +569,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
     } catch (err: any) {
       showToast('error', `Failed to load review questions: ${err.message}`);
     } finally {
-      setLoadingQuestions(false);
+      if (loadNumber === latestLoadRef.current) setLoadingQuestions(false);
     }
   };
 
@@ -564,6 +580,23 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
     } else {
       action();
     }
+  };
+
+  const changeReviewLanguage = (language: PaperLanguage) => {
+    if (language === reviewLanguage || !selectedExam?.id) return;
+    reviewLanguageRef.current = language;
+    setReviewLanguage(language);
+    loadExamQuestions(selectedExam.id, questionStatusFilter, currentPage, selectedQuestionIndex);
+  };
+
+  const openQuestionInLanguage = (questionNumber: number, language: PaperLanguage) => {
+    if (!selectedExam?.id) return;
+    reviewLanguageRef.current = language;
+    setReviewLanguage(language);
+    setIsEditingQuestion(false);
+    setQaTab('review');
+    setQuestionStatusFilter('ALL');
+    loadExamQuestions(selectedExam.id, 'ALL', 1, 0, questionNumber);
   };
 
   const handleSelectQuestion = (index: number) => {
@@ -1786,6 +1819,16 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
         </div>
       </div>
 
+      <LanguagePdfPanel
+        examId={selectedExam.id}
+        onOpenQuestion={(number, language) => safeNavigate(() => openQuestionInLanguage(number, language))}
+        onImported={() => {
+          invalidateExamReviewCache(selectedExam.id);
+          // An open edit keeps its text; the next load shows the new one
+          if (!isEditingQuestion) loadExamQuestions(selectedExam.id, questionStatusFilter, currentPage, selectedQuestionIndex);
+        }}
+      />
+
       {/* Main Split-Pane Workspace */}
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : isNavigatorCollapsed ? '48px 1fr' : '330px 1fr', gap: 20, transition: 'grid-template-columns 0.3s ease' }}>
         {/* LEFT COLUMN: Question Navigator */}
@@ -1966,7 +2009,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
                         overflow: 'hidden',
                       }}
                     >
-                      {q.question_text || 'No question text extracted.'}
+                      {stripBold(q.question_text) || 'No question text extracted.'}
                     </div>
 
                     {q.subject_name && (
@@ -2203,6 +2246,33 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
                   </span>
                 </div>
 
+                {/* Language of the text below; the review status covers the question in all languages */}
+                <div role="radiogroup" aria-label="Question language" style={{ display: 'inline-flex', border: '1px solid #CBD5E1', borderRadius: 'var(--radius)', overflow: 'hidden' }}>
+                  {PAPER_LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={reviewLanguage === l.code}
+                      disabled={isEditingQuestion}
+                      onClick={() => changeReviewLanguage(l.code)}
+                      title={isEditingQuestion ? 'Save or cancel your edit first' : `Show the ${l.name} text`}
+                      style={{
+                        padding: '7px 14px',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        border: 'none',
+                        backgroundColor: reviewLanguage === l.code ? 'var(--deep-navy)' : 'var(--bg-card)',
+                        color: reviewLanguage === l.code ? 'var(--bg-card)' : 'var(--text-secondary)',
+                        cursor: isEditingQuestion ? 'not-allowed' : 'pointer',
+                        opacity: isEditingQuestion && reviewLanguage !== l.code ? 0.5 : 1,
+                      }}
+                    >
+                      {l.native}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Primary & Destructive Action Buttons (disabled while inline-editing) */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <button
@@ -2338,6 +2408,7 @@ export function QuestionReviewView({ initialExam, onNavigate }: QuestionReviewVi
 
               <QuestionReviewCard
                 question={activeQuestion}
+                language={reviewLanguage}
                 isEditing={isEditingQuestion}
                 saving={savingEdit}
                 onStartEdit={() => setIsEditingQuestion(true)}

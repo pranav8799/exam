@@ -127,6 +127,13 @@ def process_exam_pdf_task(
         raise
 
 
+@celery_app.task(name="import_language_pdf_task")
+def import_language_pdf_task(exam_id: int, language: str, actor_id: Optional[int] = None):
+    """Adds an uploaded Hindi/Marathi PDF to a paper whose English questions are already extracted."""
+    from app.services.language_pdf_service import import_language_pdf
+    return asyncio.run(import_language_pdf(exam_id, language, actor_id))
+
+
 async def async_process_exam_pdf(
     exam_id_str: Optional[str] = None,
     pdf_path: str = "",
@@ -294,6 +301,10 @@ async def async_process_exam_pdf(
             message="Extraction finished. Translation is manual: start it from Admin → Translations.",
             details={"trigger": "after_extraction"},
         )
+
+        # Hindi/Marathi PDFs uploaded together with this paper were waiting for its English questions
+        from app.services.language_pdf_service import import_waiting_pdfs
+        await import_waiting_pdfs(exam_id)
 
         # Extraction ends here: no LLM tagging and no embeddings are started from an upload. Embeddings
         # and similar-question lists are built by the search-index runs an admin starts (Admin → Similar

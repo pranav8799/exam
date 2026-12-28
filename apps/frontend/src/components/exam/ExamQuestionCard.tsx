@@ -447,7 +447,8 @@ export function ExamQuestionCard({
           margin: '6px 0',
           lineHeight: 1.55,
           fontSize: 15,
-          fontWeight: 600,
+          // Lighter when a part is bold, or that part would not stand out
+          fontWeight: node?.children?.some((c: any) => c.tagName === 'strong') ? 500 : 600,
           color: 'var(--deep-navy)',
           fontFamily: "'Plus Jakarta Sans', sans-serif",
         }}
@@ -455,7 +456,7 @@ export function ExamQuestionCard({
       />
     ),
     strong: ({ node, ...props }: any) => (
-      <strong style={{ fontWeight: 700, color: 'var(--deep-navy)' }} {...props} />
+      <strong style={{ fontWeight: 800, color: 'var(--deep-navy)' }} {...props} />
     ),
     table: ({ node, ...props }: any) => (
       <div style={{ overflowX: 'auto', margin: '10px 0' }}>
@@ -519,7 +520,7 @@ export function ExamQuestionCard({
         {...props}
       />
     ),
-    strong: ({ node, ...props }: any) => <strong style={{ fontWeight: 700 }} {...props} />,
+    strong: ({ node, ...props }: any) => <strong style={{ fontWeight: 800 }} {...props} />,
   };
 
   const { isTabletOrBelow, isMobile } = useBreakpoint();

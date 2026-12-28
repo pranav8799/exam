@@ -261,12 +261,14 @@ class ExamService:
                 settings.CELERY_TASK_ALWAYS_EAGER or has_active_celery_workers()
             )
 
+        # Shown as Queued (with its place in line) until a worker or this server picks it up. Hindi and
+        # Marathi PDFs sent right after this one see it and wait for its questions.
+        from app.pipeline.progress import mark_extraction_queued
+        await mark_extraction_queued(self.session, exam.id)
+
         if use_celery:
             try:
                 engine_name = "Celery Worker"
-                # Shown as Queued (with its place in line) until a worker picks it up
-                from app.pipeline.progress import mark_extraction_queued
-                await mark_extraction_queued(self.session, exam.id)
                 task_res = process_exam_pdf_task.delay(
                     str(exam.id), persistent_path, exam.name, task_id
                 )

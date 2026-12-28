@@ -33,6 +33,7 @@ from app.pipeline.patterns import (
     ANSWER_OPTIONS_LABEL_PATTERN,
     OPTION_LINE_PATTERN,
     ANSWER_LINE_PATTERN,
+    ANSWER_WITHOUT_LETTER_PATTERN,
     SOLUTION_HEADER_PATTERN,
     SOLUTION_BULLET_PATTERN,
     SOLUTION_NOTE_PATTERN,
@@ -365,6 +366,14 @@ def parse_question_block(
     if last_a:
         first_opt_idx = last_a[-1]
 
+    # "Answer: Question Cancelled by MPSC": no letter to read, but it is not part of the last option
+    unlettered_ans_idx = None
+    if ans_idx is None and first_opt_idx is not None:
+        unlettered_ans_idx = next(
+            (idx for idx in range(first_opt_idx + 1, options_limit)
+             if ANSWER_WITHOUT_LETTER_PATTERN.match(lines[idx].strip())), None
+        )
+
     # 1. Extract Tags from Header Line and any subsequent tag lines before stem
     stem_end = first_opt_idx if first_opt_idx is not None else (ans_idx if ans_idx is not None else len(lines))
     header_block = [header_line]
@@ -445,7 +454,7 @@ def parse_question_block(
     # 4. Options Extraction (A)-(D)
     options: Dict[str, str] = {}
     if first_opt_idx is not None:
-        valid_opts_ends = [idx for idx in (ans_idx, sol_idx, mistake_idx, reverse_idx) if idx is not None and idx > first_opt_idx]
+        valid_opts_ends = [idx for idx in (ans_idx, unlettered_ans_idx, sol_idx, mistake_idx, reverse_idx) if idx is not None and idx > first_opt_idx]
         opts_end = min(valid_opts_ends) if valid_opts_ends else len(lines)
         current_opt_label = None
         current_opt_text: List[str] = []
@@ -485,6 +494,9 @@ def parse_question_block(
                 answer_label = ans_match.group(1).upper()
                 answer_text = ans_match.group(2).strip() or None
                 break
+
+    if not answer_label and unlettered_ans_idx is not None:
+        answer_text = ANSWER_WITHOUT_LETTER_PATTERN.match(lines[unlettered_ans_idx].strip()).group(1).strip()
 
     if not answer_label:
         issues.append("NO_ANSWER_LINE")

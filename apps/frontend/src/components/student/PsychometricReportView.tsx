@@ -1,3 +1,4 @@
+import { MarkdownText } from '../common/MarkdownText';
 import React, { useState, useEffect } from 'react';
 import {
   Brain,
@@ -2874,9 +2875,7 @@ export function PsychometricReportView({
                                         lineHeight: 1.6,
                                       }}
                                     >
-                                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                        {expl.detailed_solution}
-                                      </ReactMarkdown>
+                                      <MarkdownText text={expl.detailed_solution} />
                                     </div>
                                   </div>
                                 )}

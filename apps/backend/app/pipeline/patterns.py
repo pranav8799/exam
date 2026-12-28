@@ -128,6 +128,9 @@ ANSWER_LINE_PATTERN = re.compile(
     re.MULTILINE,
 )
 
+# Answer line without an option letter ("Answer: Question Cancelled by MPSC"). It still ends the options.
+ANSWER_WITHOUT_LETTER_PATTERN = re.compile(r"(?i)^[ \t]*Ans(?:wer)?[ \t]*[:\-–][ \t]*(\S.*)$")
+
 # Solution header: Solution: / Solution. / Solution (alone) / Solution:Bhavabhuti was...
 SOLUTION_HEADER_PATTERN = re.compile(
     r"(?i)^[ \t]*Solution[ \t]*(?:[:\.]|$)[ \t]*(.*)$",

@@ -64,6 +64,7 @@ celery_app.conf.update(
     task_routes={
         "process_exam_pdf_task": {"queue": EXTRACTION_QUEUE},
         "sync_exam_s3_task": {"queue": EXTRACTION_QUEUE},
+        "import_language_pdf_task": {"queue": EXTRACTION_QUEUE},
         "translation_run_task": {"queue": TRANSLATION_QUEUE},
     },
     task_time_limit=DEFAULT_TIME_LIMIT_SECONDS,

@@ -105,7 +105,9 @@ def extract_knowledge_tags(text: str) -> Tuple[str, Dict[str, list]]:
     first_option = OPTION_LINE_PATTERN.search(text)
     header_end = first_option.start() if first_option else len(text)
     for m in _BARE_TAG_LINE.finditer(text, 0, header_end):
-        if not any(s <= m.start() < e for s, e in covered):
+        # "[Core" / "Concept: ICC Awards]": the second line of a wrapped header tag, not a tag of its own
+        inside_bracket = text.rfind("[", 0, m.start()) > text.rfind("]", 0, m.start())
+        if not inside_bracket and not any(s <= m.start() < e for s, e in covered):
             spans.append((m.start(), m.end(), _kind_key(m.group("kind")), m.group("body")))
 
     for _, _, kind, body in sorted(spans):

@@ -464,10 +464,11 @@ export async function fetchExamQuestionsForReview(
   limit: number = 10,
   status?: string,
   targetQuestionNumber?: number,
-  targetQuestionId?: string | number
+  targetQuestionId?: string | number,
+  language: string = 'en'
 ): Promise<ExamReviewQuestionsResponse> {
   const isTargeted = Boolean(targetQuestionNumber || targetQuestionId);
-  const cacheKey = `exam_${examId}_p${page}_l${limit}_s${status || 'ALL'}`;
+  const cacheKey = `exam_${examId}_p${page}_l${limit}_s${status || 'ALL'}_${language}`;
   if (!isTargeted) {
     const cached = _examReviewCache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < EXAM_REVIEW_CACHE_TTL) {
@@ -475,7 +476,7 @@ export async function fetchExamQuestionsForReview(
     }
   }
 
-  let url = `${API_BASE_URL}/exams/${examId}/review-questions?page=${page}&limit=${limit}`;
+  let url = `${API_BASE_URL}/exams/${examId}/review-questions?page=${page}&limit=${limit}&language=${language}`;
   if (status && status !== 'ALL') {
     url += `&status=${status}`;
   }

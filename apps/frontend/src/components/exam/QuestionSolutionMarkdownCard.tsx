@@ -1,6 +1,4 @@
 import React, { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
   CheckCircle2,
   XCircle,
@@ -17,6 +15,7 @@ import {
 import { formatEnum } from '../../utils/formatEnum';
 import { resolveQuestionType } from '../../utils/questionType';
 import { useExamText, ExamTextKey } from '../../i18n/examText';
+import { MarkdownText } from '../common/MarkdownText';
 
 export interface DistractorItem {
   option_id?: number | string;
@@ -89,6 +88,9 @@ interface QuestionSolutionMarkdownCardProps {
 
 // A block that markdown must keep separate: heading, list item, table, quote, code fence or rule.
 const STRUCTURAL_BLOCK =/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|\||>|```|---|\*\*\*)/;
+// A line that is bold from start to end is a heading ("**Concept / Background**")
+const BOLD_HEADING = /^\s*\*\*[^*]+\*\*\s*$/;
+const isStructural = (line: string) => STRUCTURAL_BLOCK.test(line) || BOLD_HEADING.test(line);
 
 /**
  * Re-joins sentences that the source text (often PDF extraction) split with blank lines, e.g.
@@ -103,12 +105,12 @@ function reflowBrokenParagraphs(md: string): string {
   for (const block of blocks) {
     const prev = out[out.length - 1];
     const prevLastLine = prev?.split('\n').pop() ?? '';
-    const endsSentence = /[.!?:;]["'”’)\]*_]*\s*$/.test(prevLastLine);
+    const endsSentence = /[.!?:;।॥]["'”’)\]*_]*\s*$/.test(prevLastLine);
     if (
       prev !== undefined &&
       !endsSentence &&
-      !STRUCTURAL_BLOCK.test(prevLastLine) &&
-      !STRUCTURAL_BLOCK.test(block) &&
+      !isStructural(prevLastLine) &&
+      !isStructural(block) &&
       block.trim()
     ) {
       out[out.length - 1] = `${prev.trimEnd()} ${block.trimStart()}`;
@@ -392,9 +394,7 @@ export function QuestionSolutionMarkdownCard({
                   padding: '16px 18px',
                 }}
               >
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {detailedMarkdown}
-                </ReactMarkdown>
+                <MarkdownText text={detailedMarkdown} />
               </div>
             ) : (
               <div
@@ -443,7 +443,7 @@ export function QuestionSolutionMarkdownCard({
             <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, color: '#78350F', lineHeight: 1.6 }}>
               {commonTraps.map((trap, idx) => (
                 <li key={idx} style={{ marginBottom: 4 }}>
-                  {trap}
+                  <MarkdownText text={trap} inline />
                 </li>
               ))}
             </ul>
