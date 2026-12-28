@@ -223,7 +223,7 @@ async def run_post_submission_pipeline(
     """
     Asynchronous, non-blocking post-submission pipeline.
     Phase 1 (fast): Matrix computation + DB persistence → status = SUBMITTED with math data.
-    Phase 2 (async): LLM AI synthesis → status = EVALUATED with insights.
+    Phase 2 (async): rule-based summary and study tasks → status = EVALUATED with insights.
 
     report_only=True rebuilds the attempt's report without touching the user's running
     totals (skill profile, taxonomy mastery, FSRS memory, badges). Used to backfill reports
@@ -1146,8 +1146,8 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
     elif profile is None:
         profile = UserSkillProfile(user_id=user.id, **profile_dict)
 
-    # 8. AI Diagnostic Synthesis (Structured Output LLM Call with Zero Math Hallucination)
-    from app.engine.report_ai_synthesizer import ReportAISynthesizer
+    # 8. Written summary, advice and study tasks (fixed rules over the metrics above)
+    from app.engine.report_insights import ReportInsights
     
     part_1_items = report.get("part_1_per_question_analysis", [])
     tax_analysis = report.get("part_2_taxonomy_analysis", {})
@@ -1296,33 +1296,23 @@ async def _run_pipeline_core(session: AsyncSession, attempt_id: int, report_only
     from app.cache import invalidate_attempt_cache
     await invalidate_attempt_cache(attempt.id, user.id)
 
-    logger.info(f"⚡ [PHASE_1_DONE] Math results persisted for attempt '{attempt.id}'. Starting LLM synthesis...")
+    logger.info(f"⚡ [PHASE_1_DONE] Math results persisted for attempt '{attempt.id}'. Writing the summary...")
 
-    # ─── Phase 2: AI synthesis (with rule-based fallback) ────────────────────
-    # No AI analysis once a free student has used all their free questions: skip the LLM call and keep the
-    # rule-based insight, so the report is complete if the student subscribes later.
-    from app.services.free_plan import has_analytics
-    if user is not None and not await has_analytics(session, user):
-        logger.info(f"[PHASE_2] Analytics locked (free questions used up): rule-based insight only for attempt '{attempt.id}' (no LLM call).")
+    # ─── Phase 2: written summary (rule-based) ───────────────────────────────
+    try:
+        mentorship_insight = ReportInsights.rule_based_insight(
+            candidate_info=candidate_dict,
+            exam_info=exam_dict,
+            precalculated_metrics=precalc_payload,
+        )
+    except Exception as insight_err:
+        logger.warning(f"Could not write the full summary for attempt '{attempt.id}': {insight_err}. Using the short one.")
         mentorship_insight = _generate_rule_based_insight(
             part_3=report.get("part_3_aggregated_user_report", {}),
             taxonomy=report.get("part_2_taxonomy_analysis", {}),
         )
-    else:
-        try:
-            mentorship_insight = await ReportAISynthesizer.generate_diagnostic_insight(
-                candidate_info=candidate_dict,
-                exam_info=exam_dict,
-                precalculated_metrics=precalc_payload,
-            )
-        except Exception as llm_err:
-            logger.warning(f"LLM diagnostic insight generation failed for attempt '{attempt.id}': {llm_err}. Using rule-based insight fallback.")
-            mentorship_insight = _generate_rule_based_insight(
-                part_3=report.get("part_3_aggregated_user_report", {}),
-                taxonomy=report.get("part_2_taxonomy_analysis", {}),
-            )
 
-    # Sync AI insights into report
+    # Put the insight into the report
     ai_tasks = mentorship_insight.get("study_plan_tasks", [])
     if "part_2_exam_macro_scorecard" in report:
         report["part_2_exam_macro_scorecard"]["ai_cognitive_insights"] = mentorship_insight

@@ -239,26 +239,9 @@ async def test_paid_plans_and_staff_are_unlimited(client):
     assert (await _usage(client, "admin"))["limited"] is False
 
 
-def _fake_ai(calls: list):
-    from app.engine import report_ai_synthesizer
-
-    async def fake_insight(**kwargs):
-        calls.append(kwargs)
-        # like the real method when the LLM is unavailable: return the rule-based insight
-        return report_ai_synthesizer.ReportAISynthesizer.rule_based_insight(
-            kwargs["candidate_info"], kwargs["exam_info"], kwargs["precalculated_metrics"]
-        )
-
-    return staticmethod(fake_insight)
-
-
 @pytest.mark.anyio
-async def test_free_student_gets_analytics_while_free_questions_are_left(client, monkeypatch):
-    from app.engine import report_ai_synthesizer
+async def test_free_student_gets_analytics_while_free_questions_are_left(client):
     from app.engine.post_submission_pipeline import run_post_submission_pipeline
-
-    calls = []
-    monkeypatch.setattr(report_ai_synthesizer.ReportAISynthesizer, "generate_diagnostic_insight", _fake_ai(calls))
 
     attempt = await _start(client, "report")
     for i in range(3):
@@ -266,7 +249,6 @@ async def test_free_student_gets_analytics_while_free_questions_are_left(client,
     assert (await client.post(f"/api/v1/attempts/{attempt}/submit", json={}, headers=_h("report"))).status_code == 200
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         await run_post_submission_pipeline(attempt, session=s)
-    assert len(calls) == 1  # AI summary while free questions are left
 
     full = (await client.get(f"/api/v1/analytics/reports/attempts/{attempt}/json", headers=_h("report"))).json()
     assert "analysis_locked" not in full
@@ -276,12 +258,8 @@ async def test_free_student_gets_analytics_while_free_questions_are_left(client,
 
 
 @pytest.mark.anyio
-async def test_analytics_locks_once_every_free_question_is_used(client, monkeypatch):
-    from app.engine import report_ai_synthesizer
+async def test_analytics_locks_once_every_free_question_is_used(client):
     from app.engine.post_submission_pipeline import run_post_submission_pipeline
-
-    calls = []
-    monkeypatch.setattr(report_ai_synthesizer.ReportAISynthesizer, "generate_diagnostic_insight", _fake_ai(calls))
 
     attempt = await _start(client, "locked")
     for i in range(TEST_LIMIT):
@@ -296,11 +274,9 @@ async def test_analytics_locks_once_every_free_question_is_used(client, monkeypa
     assert (await client.post(f"/api/v1/attempts/{attempt}/submit", json={}, headers=_h("locked"))).status_code == 200
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         await run_post_submission_pipeline(attempt, session=s)
-    assert calls == []  # analytics locked: no LLM call
     from app.engine.cumulative_analytics_aggregator import CumulativeAnalyticsAggregator
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         await CumulativeAnalyticsAggregator.compute_user_cumulative_report(s, _state["users"]["locked"][0], force_recompute=True)
-    assert calls == []
 
     own = await client.get(f"/api/v1/analytics/reports/attempts/{attempt}/json", headers=_h("locked"))
     assert own.status_code == 200, own.text

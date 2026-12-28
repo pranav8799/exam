@@ -17,7 +17,10 @@ class RoleService:
         self.session = session
 
     async def list_permissions(self) -> List[Permission]:
-        result = await self.session.exec(select(Permission).order_by(col(Permission.key)))
+        # admin.translations belonged to the removed AI translation page; old databases still hold the row
+        result = await self.session.exec(
+            select(Permission).where(col(Permission.key) != "admin.translations").order_by(col(Permission.key))
+        )
         return list(result.all())
 
     async def list_roles(self) -> List[dict]:

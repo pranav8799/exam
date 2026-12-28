@@ -1,10 +1,8 @@
 """Knowledge Layer enrichment: turns a stored question into canonical concept/entity/relationship links.
 
-Runs after extraction (never inside it). Inputs, all optional:
-- `questions.knowledge_tags_ai` — concepts/entities/relationships extracted by the LLM (the main
-  source; the content team does not tag questions), plus Subject > Microtheme > Nano Theme and
-  difficulty for questions the PDF left untagged. Stored per question and reused while the question text and
-  prompt version are unchanged, so re-runs don't call the model again.
+Not started by uploads or by any page. Inputs, all optional:
+- `questions.knowledge_tags_ai` — concepts/entities/relationships, syllabus place and difficulty saved for
+  older questions by an AI tagging script that no longer exists. Only read here; nothing calls a model.
 - `questions.knowledge_tags_raw` — authored [Concepts]/[Entities]/[Relationships] tags + Related refs
 - English stem, options and correct answer
 - English solution (detailed_solution)
@@ -13,7 +11,6 @@ Each run replaces the question's links, so it is idempotent and safe to repeat a
 dictionaries grow. Invalid items are dropped and reported; nothing here raises into ingestion.
 """
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
 from sqlalchemy import delete, func
@@ -37,24 +34,12 @@ from app.db.models import (
 )
 from app.db.models.knowledge import (
     KnowledgeAlias,
-    KnowledgeConcept,
-    KnowledgeEntity,
     KnowledgeRelationship,
     QuestionConcept,
     QuestionEntity,
     QuestionRelationship,
 )
-from app.knowledge.ai_extractor import (
-    MAX_SYLLABUS_LINES,
-    PROMPT_FINGERPRINT,
-    PROMPT_VERSION,
-    SYLLABUS_LEVELS,
-    KnowledgeAIExtractor,
-    QuestionTexts,
-    Vocabulary,
-)
 from app.knowledge.extractor import AliasScanner, extract_names, related_refs_from_solution
-from app.llm.usage import llm_usage_scope
 from app.knowledge.normalize import normalize_key
 from app.knowledge.resolver import KnowledgeResolver, NodeRef, infer_entity_type
 from app.knowledge.vocabulary import (
@@ -64,7 +49,6 @@ from app.knowledge.vocabulary import (
     SOURCE_AI,
     SOURCE_AUTHORED,
     SOURCE_RULE,
-    STATUS_ACTIVE,
     normalize_relation,
 )
 
@@ -74,12 +58,7 @@ logger = setup_logger("KnowledgeEnrichment")
 PARENT_LINK_FACTOR = 0.7  # Article 15 implied by an authored Article 15(4)
 SUPPORTING_RULE_WEIGHT = 0.35  # rule match found only in the solution / related refs
 
-# EnrichmentResult.ai values
-AI_EXTRACTED = "extracted"
-AI_CACHED = "cached"  # stored tags reused: same text, same prompt version
-AI_FAILED = "failed"  # provider error; rule-based links still applied
-AI_SKIPPED = "skipped"  # nothing to send (no English stem)
-AI_OFF = "off"  # no extractor configured
+SYLLABUS_LEVELS = ("subject", "microtheme", "nano_theme")
 
 
 @dataclass
@@ -88,18 +67,14 @@ class EnrichmentResult:
     concepts: int = 0
     entities: int = 0
     relationships: int = 0
-    ai: str = AI_OFF
-    syllabus: Optional[str] = None  # "Subject > Microtheme > Nano Theme" when AI filled missing tags
-    difficulty: Optional[str] = None  # set when AI rated a question the PDF gave no difficulty
+    syllabus: Optional[str] = None  # "Subject > Microtheme > Nano Theme" when stored AI tags filled missing ones
+    difficulty: Optional[str] = None  # set from stored AI tags when the PDF gave no difficulty
     issues: List[str] = field(default_factory=list)
 
 
 @dataclass
 class SyllabusState:
-    """Where a question sits in the syllabus and which levels the PDF left untagged."""
-    known: Dict[str, str]  # authored levels
-    missing: List[str]  # untagged levels, in SYLLABUS_LEVELS order
-    current: Optional[Tuple[str, str, str]]  # subject, microtheme, nano theme names in the DB
+    """Where a question sits in the syllabus."""
     version_id: Optional[int]
     # Still on the upload pipeline's fallback rows (Subject = exam name, Microtheme = Subject, ...);
     # only then is the AI syllabus applied, so a reviewer's manual fix is never overwritten.
@@ -107,16 +82,10 @@ class SyllabusState:
 
 
 class KnowledgeEnrichmentService:
-    """`ai_extractor` enables LLM extraction (see KnowledgeAIExtractor.from_settings); without it only
-    authored tags, previously stored AI tags and rule-based extraction are used."""
+    """Links questions from their authored tags, previously stored AI tags and rule-based extraction."""
 
-    def __init__(
-        self,
-        session_factory: Callable[[], AsyncSession],
-        ai_extractor: Optional[KnowledgeAIExtractor] = None,
-    ):
+    def __init__(self, session_factory: Callable[[], AsyncSession]):
         self.session_factory = session_factory
-        self.ai_extractor = ai_extractor
         self._scanner: Optional[AliasScanner] = None
 
     async def _get_scanner(self, session: AsyncSession) -> AliasScanner:
@@ -125,96 +94,8 @@ class KnowledgeEnrichmentService:
             self._scanner = AliasScanner(keys)
         return self._scanner
 
-    async def enrich_exam(
-        self, exam_id: int, refresh_ai: bool = False, on_progress: Optional[Callable[[int, int], object]] = None
-    ) -> List[EnrichmentResult]:
-        async with self.session_factory() as session:
-            question_ids = (
-                await session.exec(select(Question.id).where(Question.exam_id == exam_id).order_by(Question.id))
-            ).all()
-        with llm_usage_scope(exam_id=exam_id):
-            return await self.enrich_questions(list(question_ids), refresh_ai=refresh_ai, on_progress=on_progress)
-
-    async def enrich_questions(
-        self,
-        question_ids: List[int],
-        refresh_ai: bool = False,
-        on_progress: Optional[Callable[[int, int], object]] = None,
-    ) -> List[EnrichmentResult]:
-        """AI extraction (batched) for the questions that need it, then links for each question."""
-        ai_status: Dict[int, str] = {}
-        if self.ai_extractor:
-            ai_status = await self.extract_with_ai(question_ids, refresh=refresh_ai, on_progress=on_progress)
-        results = []
-        for qid in question_ids:
-            result = await self.enrich_question(qid)
-            result.ai = ai_status.get(qid, AI_OFF)
-            if result.ai == AI_FAILED:
-                result.issues.append("AI_EXTRACTION_FAILED")
-            results.append(result)
-        return results
-
-    async def extract_with_ai(
-        self,
-        question_ids: List[int],
-        refresh: bool = False,
-        on_progress: Optional[Callable[[int, int], object]] = None,
-    ) -> Dict[int, str]:
-        """Runs the LLM over questions whose stored AI tags are missing or stale and stores the result.
-
-        A failed batch is logged and skipped (those questions keep any older AI tags); it never raises.
-        """
-        status: Dict[int, str] = {}
-        pending: List[QuestionTexts] = []
-        async with self.session_factory() as session:
-            for qid in question_ids:
-                texts = await self._load_question_texts(session, qid)
-                if texts is None or not texts.stem.strip():
-                    status[qid] = AI_SKIPPED
-                    continue
-                stored = (await session.get(Question, qid)).knowledge_tags_ai or {}
-                if (
-                    not refresh
-                    and stored.get("prompt_version") == PROMPT_VERSION
-                    and stored.get("input_hash") == texts.input_hash()
-                ):
-                    status[qid] = AI_CACHED
-                    continue
-                pending.append(texts)
-            vocabulary = await self._load_vocabulary(session) if pending else Vocabulary()
-
-        size = self.ai_extractor.batch_size
-        for start in range(0, len(pending), size):
-            batch = pending[start:start + size]
-            try:
-                extracted = await self.ai_extractor.extract_batch(batch, vocabulary)
-            except Exception as err:
-                logger.warning(f"[KNOWLEDGE-AI] Batch of {len(batch)} questions failed: {err}")
-                extracted = {}
-            async with self.session_factory() as session:
-                for texts in batch:
-                    tags = extracted.get(texts.question_id)
-                    if tags is None:
-                        status[texts.question_id] = AI_FAILED
-                        continue
-                    question = await session.get(Question, texts.question_id)
-                    question.knowledge_tags_ai = {
-                        **tags,
-                        "model": self.ai_extractor.model_name,
-                        "prompt_version": PROMPT_VERSION,
-                        "prompt_fingerprint": PROMPT_FINGERPRINT,
-                        "input_hash": texts.input_hash(),
-                        "extracted_at": datetime.now(timezone.utc).isoformat(),
-                    }
-                    session.add(question)
-                    status[texts.question_id] = AI_EXTRACTED
-                await session.commit()
-            if on_progress:
-                await _maybe_await(on_progress(min(start + size, len(pending)), len(pending)))
-        return status
-
     async def enrich_question(self, question_id: int) -> EnrichmentResult:
-        """Rebuilds one question's links from its stored inputs (no LLM call)."""
+        """Rebuilds one question's links from its stored inputs."""
         result = EnrichmentResult(question_id=question_id)
         async with self.session_factory() as session:
             try:
@@ -353,27 +234,8 @@ class KnowledgeEnrichmentService:
         await session.flush()
         return edge.id
 
-    async def _load_question_texts(self, session: AsyncSession, question_id: int) -> Optional[QuestionTexts]:
-        question = await session.get(Question, question_id)
-        if not question:
-            return None
-        stem, options, answer, solution = await self._load_texts(session, question_id)
-        state = await self._syllabus_state(session, question)
-        subject, topic, subtopic = state.current or (None, None, None)
-        return QuestionTexts(
-            question_id=question_id, stem=stem, options=options, answer=answer, solution=solution,
-            subject=subject, topic=topic, subtopic=subtopic,
-            # Based on the PDF's tags (not the current rows), so the hash stays stable after assignment
-            syllabus_known=state.known, syllabus_missing=state.missing,
-            pdf_section=(question.knowledge_tags_raw or {}).get("section"),
-            source=(question.knowledge_tags_raw or {}).get("source"),
-            difficulty_missing=not (question.difficulty_raw or "").strip(),
-        )
-
     async def _syllabus_state(self, session: AsyncSession, question: Question) -> SyllabusState:
         raws = [(question.subject_raw or "").strip(), (question.topic_raw or "").strip(), (question.subtopic_raw or "").strip()]
-        known = {level: value for level, value in zip(SYLLABUS_LEVELS, raws) if value}
-        missing = [level for level, value in zip(SYLLABUS_LEVELS, raws) if not value]
 
         current, version_id = None, None
         if question.subtopic_id:
@@ -389,14 +251,14 @@ class KnowledgeEnrichmentService:
                 current, version_id = (row[0], row[1], row[2]), row[3]
 
         is_placeholder = False
-        if missing and current:
+        if current and not all(raws):  # the PDF left a level untagged
             exam_name = (await session.get(Exam, question.exam_id)).name if question.exam_id else ""
             # Mirrors BatchQuestionRegistrar: subject -> exam name, microtheme -> subject, nano -> microtheme
             s_name = raws[0] or (exam_name or "").strip()
             t_name = raws[1] or s_name
             st_name = raws[2] or t_name
             is_placeholder = tuple(n.strip().lower() for n in current) == (s_name.lower(), t_name.lower(), st_name.lower())
-        return SyllabusState(known, missing, current, version_id, is_placeholder)
+        return SyllabusState(version_id, is_placeholder)
 
     async def _assign_syllabus(
         self, session: AsyncSession, question: Question, version_id: int, syllabus: Dict[str, str]
@@ -479,49 +341,6 @@ class KnowledgeEnrichmentService:
             await session.delete(await session.get(Subject, subject_id))
             await session.flush()
 
-    async def _load_vocabulary(self, session: AsyncSession) -> Vocabulary:
-        """Existing canonical names (curated first) so the model reuses them instead of inventing variants."""
-        def _names(model):
-            return (
-                select(model.canonical_name)
-                .order_by((model.status != STATUS_ACTIVE), model.id)
-                .limit(400)
-            )
-
-        return Vocabulary(
-            concepts=list((await session.exec(_names(KnowledgeConcept))).all()),
-            entities=list((await session.exec(_names(KnowledgeEntity))).all()),
-            syllabus=await self._load_syllabus_lines(session),
-        )
-
-    async def _load_syllabus_lines(self, session: AsyncSession) -> List[str]:
-        """Distinct "Subject > Microtheme > Nano Theme" lines across all papers, most-used first.
-
-        Skips the upload pipeline's fallback rows (Subject named after an exam, Microtheme equal to
-        its Subject, Nano Theme equal to its Microtheme) so the model isn't nudged towards them."""
-        exam_names = {(n or "").strip().lower() for n in (await session.exec(select(Exam.name))).all()}
-        rows = (
-            await session.exec(
-                select(Subject.name, Topic.name, Subtopic.name, func.count(Question.id))
-                .join(Topic, Topic.subject_id == Subject.id)
-                .join(Subtopic, Subtopic.topic_id == Topic.id)
-                .join(Question, Question.subtopic_id == Subtopic.id, isouter=True)
-                .group_by(Subject.name, Topic.name, Subtopic.name)
-                .order_by(func.count(Question.id).desc(), Subject.name, Topic.name, Subtopic.name)
-            )
-        ).all()
-        counts: Dict[Tuple[str, str, str], int] = {}
-        display: Dict[Tuple[str, str, str], str] = {}
-        for s_name, t_name, st_name, n in rows:
-            s_l, t_l, st_l = (s_name or "").strip().lower(), (t_name or "").strip().lower(), (st_name or "").strip().lower()
-            if not (s_l and t_l and st_l) or s_l in exam_names or t_l == s_l or st_l == t_l:
-                continue
-            key = (s_l, t_l, st_l)
-            counts[key] = counts.get(key, 0) + n
-            display.setdefault(key, f"{s_name.strip()} > {t_name.strip()} > {st_name.strip()}")
-        ranked = sorted(counts, key=lambda k: (-counts[k], k))
-        return [display[k] for k in ranked[:MAX_SYLLABUS_LINES]]
-
     async def _load_texts(self, session: AsyncSession, question_id: int) -> Tuple[str, List[str], str, str]:
         stem = (
             await session.exec(
@@ -550,11 +369,6 @@ class KnowledgeEnrichmentService:
             )
         ).first() or ""
         return stem, options, answer, solution
-
-
-async def _maybe_await(value) -> None:
-    if hasattr(value, "__await__"):
-        await value
 
 
 def _is_creatable(name: str) -> bool:

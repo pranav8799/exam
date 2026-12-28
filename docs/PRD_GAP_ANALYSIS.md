@@ -28,8 +28,8 @@ For the next client call. Details per item are in [PRD_IMPLEMENTATION_PLAN.md](P
 | Milestones | Admin-managed (create, edit, switch off); 500 questions and 30-day streak on |
 | Weekly email | Student picks day and time; one-click unsubscribe |
 | Exam language | English by default; Hindi or Marathi chosen before a test or practice and kept for the session |
-| Explanations in Hindi / Marathi | Translated when an admin starts a translation run from Admin → Translations (since 21 Dec 2026 nothing translates automatically) |
-| Translation coverage | Admin view per paper and language, with "translate missing" |
+| Explanations in Hindi / Marathi | From the paper's Hindi and Marathi PDFs (since 28 Dec 2026; AI translation was removed) |
+| Translation coverage | Per paper, in the paper's *Journey to students* and on its review page |
 | Exam screen labels | Buttons, timer, palette, dialogs and solution headings in Hindi and Marathi |
 | Marking scheme | Asked for when an exam is uploaded and editable later from the QA screen; used for scores and reports. A change applies to new tests only |
 | Practise bookmarks | "Practise these" on the Bookmarks page: an untimed session of bookmarked questions |
@@ -49,7 +49,7 @@ For the next client call. Details per item are in [PRD_IMPLEMENTATION_PLAN.md](P
 ### Needs the client
 1. **MPSC and BPSC marking schemes.** Set them from the "Marking" control on each exam's QA screen. Until then those papers score like UPSC.
 2. **Online payments.** On hold on our side; Pro is granted by an admin until then. Going live needs Cashfree production keys and the webhooks set up in the Cashfree dashboard.
-3. **Translation credentials** for production (Google Cloud Translation or Vertex), so explanations get translated.
+3. ~~Translation credentials~~: not needed since 28 Dec 2026.
 4. **An exam type on every paper.** Challenges only offer exams whose papers have an exam type set, so check that the MPSC and BPSC papers have one (in the dev data, the MPSC paper has none).
 
 Hindi and Marathi wording needs no separate review: the person approving each question checks it (client decision, 18 Oct).

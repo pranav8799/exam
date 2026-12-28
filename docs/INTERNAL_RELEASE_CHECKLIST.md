@@ -82,8 +82,7 @@ The code for this section is built and tested on branch `pankajpandey/internal-r
 - [ ] Run it in the production container to a Gmail and an Outlook address. Check spam and SPF/DKIM/DMARC, then that a real weekly summary and reminder arrive.
 - [x] "Report a problem" in the student menu: message, optional screenshot, page and browser. Admins see it under Admin → Feedback (permission `admin.feedback`, migration `072`) and get a Discord ping.
 - [ ] Set `DISCORD_ALERT_WEBHOOK_URL` in production and name one person to triage Feedback daily.
-- [x] LLM daily budget: `LLM_DAILY_BUDGET_INR` alerts on Discord at 80%. At 100%, report insights use the rule-based text until midnight IST. The default, 0, means no limit.
-- [ ] Agree the daily budget with the client and set it.
+- [x] ~~LLM daily budget~~: not needed since 28 Dec 2026, report summaries no longer use AI.
 - [x] Load-test script in `apps/backend/loadtest/` (Locust), with throwaway FREE students from `app.scripts.loadtest_users`.
 - [ ] **Run the load test on a staging copy at 100 students.** A local run with 30 students had no errors but was slow: p95 9.9 s overall, 12 s to start a test, 14 s to load its questions (an 890 KB response).
 

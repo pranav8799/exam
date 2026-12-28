@@ -1,5 +1,10 @@
 # LLM Usage and Cost Tracking
 
+> **History only (since 28 Dec 2026).** The three features that wrote these rows (AI translation, AI question
+> tagging, AI report summaries) and the code in `app/llm/` were removed, so no new rows are added. The table
+> and the queries below still work for past spending. The one AI feature left is the vectors behind similar
+> questions (Gemini embeddings, see [SIMILAR_QUESTIONS.md](SIMILAR_QUESTIONS.md)), which this table never covered.
+
 Every Gemini request the backend makes is recorded, one row per request, in the `llm_usage_events` table. Each row says which feature made the request, what it was for (exam, attempt, user), how many tokens it used, what it cost and whether it failed. Group the rows to see where the money goes.
 
 There is no admin page for this yet. Read it with SQL (below) or, for the billed amounts, from the GCP billing export.

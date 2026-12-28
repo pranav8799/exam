@@ -337,7 +337,6 @@ async def list_activity(
 
 async def exam_journey(session: AsyncSession, exam_id: int) -> Optional[Dict[str, Any]]:
     """Where one paper stands on the way to students, step by step, with what is still to do."""
-    from app.config.settings import get_settings
     from app.db.models.enums import QuestionStatus
     from app.db.models.hierarchy import Exam
     from app.db.models.pipeline_run import PipelineRun
@@ -434,14 +433,11 @@ async def exam_journey(session: AsyncSession, exam_id: int) -> Optional[Dict[str
         "todo": None if exam_published else "Publish the paper once every question is approved.",
     })
 
-    # 5. Translation
-    settings = get_settings()
-    t_run = runs.get("QUESTION_TRANSLATION")
+    # 5. Hindi and Marathi (from the paper's own PDFs)
+    language_runs = [r for kind, r in runs.items() if kind.startswith("LANGUAGE_PDF_")]
     t_state, t_detail, t_todo = "pending", None, None
-    if not getattr(settings, "ENABLE_TRANSLATION_PIPELINE", False):
-        t_state, t_detail = "disabled", "Translation is switched off (ENABLE_TRANSLATION_PIPELINE)."
-    elif t_run and t_run.status in ("RUNNING", "PENDING"):
-        t_state, t_detail = "running", f"{round(t_run.progress_percent or 0)}% done"
+    if any(r.status in ("QUEUED", "RUNNING") for r in language_runs):
+        t_state, t_detail = "running", "A Hindi or Marathi PDF is being read."
     else:
         try:
             from app.services import translation_coverage_service
@@ -451,17 +447,17 @@ async def exam_journey(session: AsyncSession, exam_id: int) -> Optional[Dict[str
             if n_questions == 0:
                 t_state = "pending"
             elif missing_texts == 0:
-                t_state, t_detail = "done", "Every question, option and explanation is translated."
+                t_state, t_detail = "done", "Every question, option and explanation is in Hindi and Marathi."
             else:
-                t_state = "failed" if t_run and t_run.status == "FAILED" else "pending"
-                t_detail = f"{missing_texts} text(s) still to translate"
-                t_todo = "Admin → Translations: check the estimate, then start a translation run for this paper."
+                t_state = "failed" if any(r.status == "FAILED" for r in language_runs) else "pending"
+                t_detail = f"{missing_texts} Hindi/Marathi text(s) missing; students see English there"
+                t_todo = "Question & Solution QA: open this paper and upload its Hindi and Marathi PDFs."
         except Exception as err:
-            logger.warning(f"Translation coverage for exam #{exam_id} unavailable: {err}")
+            logger.warning(f"Hindi/Marathi coverage for exam #{exam_id} unavailable: {err}")
             t_state = "unknown"
     steps.append({
-        "key": "translation", "label": "Translated", "state": t_state,
-        "at": iso(t_run.completed_at) if t_run and t_run.completed_at and t_state == "done" else None,
+        "key": "translation", "label": "Hindi and Marathi", "state": t_state,
+        "at": await first_log("LANGUAGE_PDF_IMPORTED", "TRANSLATION_COMPLETED") if t_state == "done" else None,
         "detail": t_detail, "todo": t_todo,
     })
 

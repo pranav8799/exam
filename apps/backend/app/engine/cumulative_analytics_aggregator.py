@@ -713,8 +713,8 @@ class CumulativeAnalyticsAggregator:
             "satoi_scores": [i["satoi_score"] for i in exam_timeline],
         }
 
-        # 4. Formulate Full 12-Matrix Aggregation Schema & AI Synthesis (every value below is measured, none assumed)
-        from app.engine.report_ai_synthesizer import ReportAISynthesizer
+        # 4. Formulate Full 12-Matrix Aggregation Schema & written summary (every value below is measured, none assumed)
+        from app.engine.report_insights import ReportInsights
 
         icrs_tier, icrs_label, icrs_interp = IntegratedCognitiveReadinessEngine.classify_tier(w_icrs)
         gti_interp = GuessingTendencyStrategy.interpret_gti(w_gti)
@@ -832,20 +832,11 @@ class CumulativeAnalyticsAggregator:
         candidate_dict = {"user_id": str(user.id), "full_name": user.full_name, "email": user.email}
         exam_dict = {"attempt_id": "CUMULATIVE_ALL", "exam_id": "ALL_EXAMS", "exam_name": f"All {n_att} Completed Exams", "exam_code": "CUMULATIVE", "mode": "FULL_MOCK"}
 
-        # Analytics locked (free questions used up): no LLM call for the all-exams summary either
-        from app.services.free_plan import has_analytics
-        if not await has_analytics(session, user):
-            cum_insight = ReportAISynthesizer.rule_based_insight(
-                candidate_info=candidate_dict,
-                exam_info=exam_dict,
-                precalculated_metrics=precalc_payload,
-            )
-        else:
-            cum_insight = await ReportAISynthesizer.generate_diagnostic_insight(
-                candidate_info=candidate_dict,
-                exam_info=exam_dict,
-                precalculated_metrics=precalc_payload,
-            )
+        cum_insight = ReportInsights.rule_based_insight(
+            candidate_info=candidate_dict,
+            exam_info=exam_dict,
+            precalculated_metrics=precalc_payload,
+        )
 
         part_2_exam_macro_scorecard = {
             "score_summary": {

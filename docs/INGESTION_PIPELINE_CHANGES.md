@@ -87,7 +87,7 @@ translation engine) still starts after upload as before.
 | File | Change |
 |---|---|
 | `apps/backend/app/tasks/exam_tasks.py` (`async_process_exam_pdf`) | Removed the calls to `dispatch_exam_enrichment` and `dispatch_exam_vectorization` after extraction. Translation dispatch and everything before it unchanged. |
-| `apps/backend/app/tasks/enrichment_tasks.py` | **Deleted** (only used by that call). The enrichment service itself (`app/knowledge/`) and `python -m app.scripts.backfill_knowledge_layer` stay, for manual use. |
+| `apps/backend/app/tasks/enrichment_tasks.py` | **Deleted** (only used by that call). The enrichment service itself (`app/knowledge/`) and `python -m app.scripts.backfill_knowledge_layer` stayed for manual use; the script and its AI call were removed on 28 Dec 2026. |
 | `apps/backend/app/tasks/vector_tasks.py` | **Deleted** (only used by that call). The runner (`app/services/vector/search_index.py`), the admin page and both scripts are unchanged. |
 | `apps/backend/app/tasks/celery_app.py` | Dropped `app.tasks.enrichment_tasks` from the Celery `imports` list. |
 | `apps/backend/app/services/vector/search_index.py` | Docstring only: runs are started by an admin or a script, not by uploads. |
@@ -115,7 +115,7 @@ Steps 3–4 can be done once after many papers. If a run stops, starting it agai
 | # | Effect | Notes |
 |---|---|---|
 | 1 | Until step 3 runs, a newly published question shows **no** similar questions (no embedding for live search; knowledge fallbacks now empty for new questions). | Other questions' stored lists also don't include it until step 4. |
-| 2 | **Mixed question banks** (`paper_mode=MIXED`, untagged "1. stem [MPSC Mains 2017]" layout) keep the placeholder syllabus (Subject = bank name) and MEDIUM difficulty, as nothing fills them in. | Run `python -m app.scripts.backfill_knowledge_layer` for such a bank if needed (uses Vertex AI). |
+| 2 | **Mixed question banks** (`paper_mode=MIXED`, untagged "1. stem [MPSC Mains 2017]" layout) keep the placeholder syllabus (Subject = bank name) and MEDIUM difficulty, as nothing fills them in. | Set them in review. |
 | 3 | The `KNOWLEDGE_ENRICHMENT` row in `pipeline_runs` is no longer written for new uploads. | No code reads it (only a pipeline-alert test uses the name as sample data). |
 | 4 | Old `search_index_runs` rows with trigger "upload" remain and show as "PDF upload" on the admin page. | History only. |
 

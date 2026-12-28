@@ -18,7 +18,6 @@ from app.routers.users import router as users_router
 from app.routers.practice import router as practice_router
 from app.routers.leaderboard import router as leaderboard_router
 from app.routers.milestones import router as milestones_router
-from app.routers.translations import router as translations_router
 from app.routers.business_metrics import router as business_metrics_router
 from app.routers.exam_marking import router as exam_marking_router
 from app.routers.revision import router as revision_router
@@ -265,7 +264,6 @@ app.include_router(leaderboard_router, prefix=settings.API_V1_STR)
 app.include_router(users_router, prefix=settings.API_V1_STR)
 app.include_router(practice_router, prefix=settings.API_V1_STR)
 app.include_router(milestones_router, prefix=settings.API_V1_STR)
-app.include_router(translations_router, prefix=settings.API_V1_STR)
 app.include_router(business_metrics_router, prefix=settings.API_V1_STR)
 app.include_router(exam_marking_router, prefix=settings.API_V1_STR)
 app.include_router(revision_router, prefix=settings.API_V1_STR)

@@ -294,14 +294,6 @@ async def async_process_exam_pdf(
             await pm.on_pipeline_1_completed(exam_id)
         await _log_extraction_finished(exam_id, started_at, execution_engine)
 
-        # Translation is never started from an upload: it costs Gemini credits, so an admin starts it
-        # from Admin -> Translations after checking the estimate (see translation_backfill_service).
-        await activity.record(
-            "TRANSLATION_WAITING", stage="translation", status=activity.INFO, exam_id=exam_id,
-            message="Extraction finished. Translation is manual: start it from Admin → Translations.",
-            details={"trigger": "after_extraction"},
-        )
-
         # Hindi/Marathi PDFs uploaded together with this paper were waiting for its English questions
         from app.services.language_pdf_service import import_waiting_pdfs
         await import_waiting_pdfs(exam_id)

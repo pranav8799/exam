@@ -22,8 +22,8 @@ const LEVEL_STYLE: Record<string, { bg: string; fg: string }> = {
 };
 const SOURCES: { value: LogSource; label: string; hint: string }[] = [
   { value: 'system', label: 'System', hint: 'Warnings, errors and key events from the API and the workers' },
-  { value: 'paper', label: 'Papers', hint: 'Paper activity: upload, extraction, translation, review, publish, vectors, deletion' },
-  { value: 'ai', label: 'AI requests', hint: 'Gemini and other AI calls: failures by default' },
+  { value: 'paper', label: 'Papers', hint: 'Paper activity: upload, extraction, Hindi and Marathi, review, publish, vectors, deletion' },
+  { value: 'ai', label: 'AI requests', hint: 'Past AI calls (translation, tagging, report summaries), all now removed: failures by default' },
 ];
 const PRESETS: { value: string; label: string; hours: number | null }[] = [
   { value: '1h', label: 'Last hour', hours: 1 },
@@ -33,7 +33,7 @@ const PRESETS: { value: string; label: string; hours: number | null }[] = [
   { value: 'custom', label: 'Custom range', hours: null },
 ];
 const CATEGORY_LABEL: Record<string, string> = {
-  translation: 'Translation', extraction: 'Upload & extraction', review: 'Review & publish', vectors: 'Vectors & similar',
+  translation: 'Hindi and Marathi', extraction: 'Upload & extraction', review: 'Review & publish', vectors: 'Vectors & similar',
   papers: 'Paper deletion', payments: 'Payments', auth: 'Login & security', notifications: 'Emails & notifications',
   database: 'Database', ai: 'AI (other)', api: 'API', app: 'Other',
 };
@@ -242,7 +242,7 @@ export function LogsView() {
             <Search size={15} style={{ position: 'absolute', left: 10, top: 9, color: 'var(--text-muted)' }} />
             <input aria-label="Search messages" placeholder="Search messages, loggers, events…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ ...control, paddingLeft: 32, width: '100%' }} />
           </span>
-          <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13, cursor: 'pointer' }} title="A translation run makes thousands of these">
+          <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13, cursor: 'pointer' }} title="An old translation run made thousands of these">
             <input type="checkbox" checked={aiSuccess} onChange={(e) => setAiSuccess(e.target.checked)} /> Include successful AI requests
           </label>
           <button type="button" onClick={reset} style={{ ...control, display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>

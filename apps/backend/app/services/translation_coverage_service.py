@@ -1,13 +1,13 @@
-"""Translation coverage per exam and language (English, Hindi, Marathi) for the admin Translations view.
+"""Translation coverage per exam and language (English, Hindi, Marathi) for the paper activity view.
 
 For each exam it counts how many questions, options, explanations and option analyses exist in each
 language. English is the source. A Hindi/Marathi question or option text identical to the English
-counts as untranslated when it contains English words (a failed translation saved as a copy); numbers,
+counts as untranslated when it contains English words (an old failed translation saved as a copy); numbers,
 sequences like "3, 4, 1, 2" and formulas rightly stay the same and count as translated. Explanations
 and analyses are measured against how many exist in English.
 """
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy import and_, func
 from sqlalchemy.orm import aliased
@@ -18,18 +18,11 @@ from app.core.languages import get_active_translation_languages
 from app.db.models import Exam, LanguageCode, OptionTranslation, Question, QuestionOption, QuestionTranslation
 from app.db.models.enums import QuestionStatus
 from app.db.models.explanation import QuestionExplanation
-from app.db.models.pipeline_run import PipelineRun
 
 KINDS = ("questions", "options", "explanations", "analyses")
 # An ordinary English word: three or more lowercase letters in a row ("only", "Sarkar"), which a
 # number, a sequence or a formula like NaHCO3 / SARS-CoV-2 doesn't have
 _ENGLISH_WORD = re.compile(r"[a-z]{3,}")
-TRANSLATION_PIPELINE = "QUESTION_TRANSLATION"
-
-
-def is_english_copy(text: Optional[str], english: Optional[str]) -> bool:
-    """A Hindi/Marathi text that is the English unchanged and has English words: a failed translation."""
-    return bool(text) and text == english and bool(_ENGLISH_WORD.search(text))
 
 
 def _lang_key(lang: Any) -> str:
@@ -145,12 +138,6 @@ async def coverage(session: AsyncSession) -> Dict[str, Any]:
         .group_by(Question.exam_id, OptionTranslation.language)
     ))
 
-    runs: Dict[int, PipelineRun] = {
-        r.exam_id: r for r in (await session.exec(
-            select(PipelineRun).where(PipelineRun.pipeline_type == TRANSLATION_PIPELINE)
-        )).all()
-    }
-
     def counts_for(exam_id: int) -> Dict[str, Dict[str, int]]:
         out = {}
         for enum_name, code in enum_to_code.items():
@@ -168,7 +155,6 @@ async def coverage(session: AsyncSession) -> Dict[str, Any]:
         n_options = int(options_total.get(exam_id, 0) or 0)
         by_language = counts_for(exam_id)
         missing = _missing(n_questions, n_options, by_language)
-        run = runs.get(exam_id)
         rows.append({
             "exam_id": exam_id,
             "name": name,
@@ -177,13 +163,6 @@ async def coverage(session: AsyncSession) -> Dict[str, Any]:
             "options": n_options,
             "by_language": by_language,
             "missing": missing,
-            "translation_run": {
-                "status": run.status,
-                "step": run.current_step,
-                "progress_percent": run.progress_percent,
-                "error": run.error_log if run.status == "FAILED" else None,
-                "completed_at": run.completed_at.isoformat() if run.completed_at else None,
-            } if run else None,
         })
         totals["questions"] += int(n_questions)
         totals["options"] += n_options
@@ -212,12 +191,3 @@ def _missing(n_questions: int, n_options: int, by_language: Dict[str, Dict[str, 
         gap += max(0, en.get("explanations", 0) - kinds["explanations"])
         gap += max(0, en.get("analyses", 0) - kinds["analyses"])
     return gap
-
-
-async def is_translating(session: AsyncSession, exam_id: Optional[int] = None) -> bool:
-    stmt = select(func.count(PipelineRun.id)).where(
-        PipelineRun.pipeline_type == TRANSLATION_PIPELINE, PipelineRun.status == "RUNNING"
-    )
-    if exam_id is not None:
-        stmt = stmt.where(PipelineRun.exam_id == exam_id)
-    return bool((await session.exec(stmt)).one())

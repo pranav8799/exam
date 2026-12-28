@@ -233,9 +233,6 @@ async def _daily_midnight_scheduler_loop():
                 await run_expiry_job()
             except Exception as exp_err:
                 logger.error(f"⚠️ Subscription expiry error (non-fatal): {exp_err}", exc_info=True)
-
-            # No translation here: translation only runs when an admin starts it
-            # (Admin -> Translations -> backfill), so it never spends Gemini credits unattended.
         except asyncio.CancelledError:
             logger.info("🛑 Daily Midnight Scheduler loop cancelled.")
             break

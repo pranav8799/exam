@@ -311,7 +311,7 @@ async def async_init_db():
             except Exception as e:
                 logger.warning(f"Could not create exam_activity_logs (paper activity log will be empty): {e}")
 
-            # Translation runs and the central log (Admin -> Translations / Logs); also migration 087
+            # History of the removed paid translation, and the central log (Admin -> Logs); also migration 087
             try:
                 from app.db.ops_schema import OPS_TABLES_SQL
                 async with conn.begin_nested():

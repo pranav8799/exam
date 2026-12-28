@@ -1,6 +1,6 @@
 # ExamPlanner
 
-ExamPlanner (examplanner.in) is a practice and analytics platform for competitive exams such as UPSC and MPSC. Students take previous-year papers and mock tests, see solutions, and get detailed performance reports. Staff upload exam PDFs, which an AI pipeline turns into reviewed questions and solutions.
+ExamPlanner (examplanner.in) is a practice and analytics platform for competitive exams such as UPSC and MPSC. Students take previous-year papers and mock tests, see solutions, and get detailed performance reports. Staff upload exam PDFs, which become reviewed questions and solutions.
 
 ## Repository layout
 
@@ -37,7 +37,7 @@ VITE_CLERK_PUBLISHABLE_KEY=pk_test_...   # Google sign-in on the frontend
 CLERK_SECRET_KEY=sk_test_...             # Google sign-in on the backend (required)
 ```
 
-`.env.example` lists every setting, including the LLM provider, storage, cache, Celery and security options. Never commit `.env` files or service-account keys.
+`.env.example` lists every setting, including storage, cache, Celery and security options. Never commit `.env` files or service-account keys.
 
 ### 2. Database
 
@@ -101,7 +101,6 @@ uv run pytest tests
 Most tests use in-memory SQLite. Known failures that don't point to a bug in your change:
 
 - `test_admin_notifications.py` and `test_bookmarks.py` need a running Postgres (`DATABASE_URL`).
-- `test_llm_factory.py` expects the default Gemini model, so it fails if your `.env` sets another one.
 - `test_auth.py` (refresh token), `test_exam_deletion_and_overwrite.py` (delete endpoint) and `test_reminders_search_mistakes.py` (search, mistake notebook) each have tests that currently fail and still need fixing.
 
 Type-check and build the web apps:
@@ -143,12 +142,12 @@ Production checklist:
 
 ## Running the admin
 
-The step-by-step guide for admins is [docs/ADMIN_PAPER_PIPELINE_GUIDE.md](docs/ADMIN_PAPER_PIPELINE_GUIDE.md): uploading a PDF, extraction, review, publishing, vectors, similar lists, translation, the activity log and the Logs page. The short version:
+The step-by-step guide for admins is [docs/ADMIN_PAPER_PIPELINE_GUIDE.md](docs/ADMIN_PAPER_PIPELINE_GUIDE.md): uploading a PDF, extraction, review, publishing, vectors, similar lists, Hindi and Marathi, the activity log and the Logs page. The short version:
 
 1. **Upload & Exam Pipeline**: upload the PDF. Extraction runs on its own; watch the paper's row.
 2. **Question & Solution QA**: approve or fix every question, then **Approve & Publish Package**.
 3. **Similar Questions** → **Build vectors**, then **Build similar lists**, once per batch of papers.
-4. **Translations**: Hindi and Marathi are **only translated when you start a run**. Nothing translates after an upload, on a schedule or when a student opens a paper (they see English until then). The page shows the funnel (papers → questions → translated → left), coverage per language, and the estimated cost of what is left. Pick papers, languages and parts, set a spending cap and start the run. It shows progress and spend live, can be stopped, and stops on its own at the cap or when Gemini reports no credit or a bad key.
+4. **Hindi and Marathi**: upload the paper's Hindi and Marathi PDFs, with the English one or later from its review page. The site doesn't translate anything itself; text you haven't added shows in English.
 5. **Logs**: one timeline of warnings, errors and key events from the API and workers, paper activity and failed AI requests. Filter it by date, level, source, section, service, paper or text. Entries are kept 30 days.
 
 Deleting a paper (**Upload & Exam Pipeline** → delete, or **Overwrite** on re-upload) removes its questions, options, passages, translations, explanations, answer keys, review tasks, attempts and responses, bookmarks, reports, vectors and similar lists, its generated test and its syllabus. Its activity log and AI usage records are kept as history. The uploaded PDF file in storage is not deleted.

@@ -1,7 +1,5 @@
-import json
 import uuid
-from typing import Dict, Any, Optional, List
-from datetime import datetime, timezone
+from typing import Dict, Any, Optional
 
 from app.schemas.report_llm_schemas import (
     CognitiveDiagnosticInsight,
@@ -9,123 +7,10 @@ from app.schemas.report_llm_schemas import (
     PriorityEnum,
     ActivityTypeEnum,
 )
-from app.config.logger import setup_logger
-
-logger = setup_logger("ReportAISynthesizer")
 
 
-class ReportAISynthesizer:
-    """
-    Synthesizes expert cognitive & psychometric diagnostic reports from pre-calculated metrics
-    using Structured Output LLM generation with zero mathematical hallucination and zero jargon.
-    """
-
-    SYSTEM_PROMPT = """You are the Chief Mentor and Academic Coach at RankEdge for UPSC and Competitive Exam Aspirants.
-You are provided with a complete, 100% pre-calculated mathematical metrics matrix of a candidate's exam performance.
-
-YOUR MANDATE:
-1. Do NOT recalculate or hallucinate any numbers, percentages, or scores. Rely strictly on the pre-computed metrics provided.
-2. Provide a sharp, professional, highly encouraging, and prescriptive diagnostic evaluation.
-3. ABSOLUTELY NO EMOJIS in your output. Your tone must be human, empathetic, and mentorship-oriented, NOT sounding like an AI or robotic system.
-4. NEVER refer to yourself or your analysis as "AI". Act strictly as a human mentor guiding the aspirant.
-5. NEVER USE ACADEMIC PSYCHOMETRIC JARGON in descriptions, insights, or tasks (NEVER mention 'IRT 3PL', 'theta', 'latent ability', 'GTI', 'OEEI', 'SATOI', 'OSRI', 'ICRS', 'FSRS', 'alpha/beta parameters').
-   Instead use intuitive, natural, encouraging concepts:
-   - "Knowledge Depth & Mastery" (instead of IRT latent theta)
-   - "Guessing Risk & Confidence" (instead of GTI)
-   - "Pacing & Speed Management" (instead of Time-Tiered Pacing)
-   - "Option Elimination Skill" (instead of OEEI)
-   - "Cognitive Stamina & Endurance" (instead of SATOI)
-   - "Decision Consistency & Changing Answers" (instead of OSRI / Switch Regret)
-   - "Overall Exam Readiness" (instead of ICRS)
-   - "Thinking Levels" (Fact Recall, Conceptual Analysis, Critical Judgment)
-   - "Trap Resistance" (instead of Distractor Closeness)
-   - "Memory Retention & Spaced Review" (instead of FSRS decay)
-6. For EACH of the 11 diagnostic points listed in the schema, generate a concise, crisp 1-2 sentence contextual interpretation explaining what the candidate's specific number means for their preparation and what tactical adjustment to make.
-7. Generate EXACTLY 4 concrete, prioritized, TIME-ALLOCATED study tasks (ActionableStudyTask) for the aspirant's study calendar.
-   - Each task MUST have a realistic duration (e.g. 30, 45, 60 mins), specific activity type (CONCEPT_REVISION, TARGETED_MCQ_PRACTICE, ERROR_LOG_AUDIT, FLASHCARD_SPACED_REVIEW, PACING_DRILL), priority, due timeframe, and a 3-step action checklist.
-8. Return the result matching the required schema exactly.
-"""
-
-    @classmethod
-    async def generate_diagnostic_insight(
-        cls,
-        candidate_info: Dict[str, Any],
-        exam_info: Dict[str, Any],
-        precalculated_metrics: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        """
-        Executes Structured LLM call to synthesize the diagnostic report.
-        Falls back to high-fidelity deterministic synthesis if LLM provider is offline.
-        """
-        payload = {
-            "candidate": candidate_info,
-            "exam_metadata": exam_info,
-            "precalculated_metrics": precalculated_metrics,
-        }
-
-        from app.services.llm_budget import report_llm_allowed
-
-        if not await report_llm_allowed():
-            logger.info(f"LLM daily budget used up: rule-based insight for attempt '{exam_info.get('attempt_id')}'.")
-            return cls._generate_deterministic_fallback(payload)
-
-        try:
-            from app.llm.factory import get_vision_llm
-            from app.config.settings import get_settings
-
-            settings = get_settings()
-            # Fail fast: this call has a deterministic fallback below, so a degraded/slow provider
-            # should not block report generation for minutes via long retries/timeouts.
-            is_cumulative = exam_info.get("attempt_id") == "CUMULATIVE_ALL"
-            chat_model = get_vision_llm(
-                timeout=settings.REPORT_LLM_TIMEOUT_SECONDS,
-                max_retries=settings.REPORT_LLM_MAX_RETRIES,
-                rate_limit_rps=settings.REPORT_LLM_RATE_LIMIT_RPS,
-                thinking_budget=settings.REPORT_LLM_THINKING_BUDGET,
-                feature="cumulative_report" if is_cumulative else "attempt_report",
-                usage_context={
-                    "exam_id": exam_info.get("exam_id"),
-                    "attempt_id": exam_info.get("attempt_id"),
-                    "user_id": candidate_info.get("user_id"),
-                },
-            )
-
-            # Use with_structured_output if supported
-            if hasattr(chat_model, "with_structured_output"):
-                structured_llm = chat_model.with_structured_output(CognitiveDiagnosticInsight)
-                prompt_messages = [
-                    {"role": "system", "content": cls.SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": f"Analyze this candidate exam performance matrix and generate the structured diagnostic insight, all 11 dimension insights, and actionable study tasks:\n\n{json.dumps(payload, indent=2)}",
-                    },
-                ]
-                logger.info(f"Invoking LLM structured output for Exam Attempt '{exam_info.get('attempt_id')}'...")
-                res: CognitiveDiagnosticInsight = await structured_llm.ainvoke(prompt_messages)
-                if isinstance(res, CognitiveDiagnosticInsight):
-                    return res.model_dump()
-                elif isinstance(res, dict):
-                    return CognitiveDiagnosticInsight(**res).model_dump()
-        except Exception as llm_err:
-            err_str = str(llm_err)
-            is_perm_err = "403" in err_str or "PERMISSION_DENIED" in err_str or "permission" in err_str.lower()
-            if is_perm_err:
-                logger.error(
-                    f"❌ [VERTEX AI PERMISSION DENIED] 403 Forbidden invoking model '{getattr(settings, 'GEMINI_MODEL_NAME', 'gemini-2.5-flash')}': {llm_err}. "
-                    f"Check GCP project '{getattr(settings, 'GCP_PROJECT_ID', None)}' / region '{getattr(settings, 'GCP_LOCATION', None)}' "
-                    f"and ensure the service account has 'roles/aiplatform.user' (aiplatform.endpoints.predict). "
-                    "Engaging deterministic diagnostic synthesizer fallback.",
-                    exc_info=True,
-                )
-            else:
-                logger.error(
-                    f"❌ [VERTEX AI LLM ERROR] Structured LLM invocation failed ({llm_err}). "
-                    "Engaging deterministic high-fidelity diagnostic synthesizer fallback.",
-                    exc_info=True,
-                )
-
-        # High-fidelity deterministic fallback conforming strictly to CognitiveDiagnosticInsight schema
-        return cls._generate_deterministic_fallback(payload)
+class ReportInsights:
+    """Writes the report's summary, advice and study tasks from the pre-calculated metrics, by fixed rules (no AI)."""
 
     @classmethod
     def rule_based_insight(
@@ -134,15 +19,15 @@ YOUR MANDATE:
         exam_info: Dict[str, Any],
         precalculated_metrics: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """The same insight shape without calling the LLM (free plan: no AI analysis)."""
-        return cls._generate_deterministic_fallback({
+        """The insight for one attempt or for all of a student's exams, in the CognitiveDiagnosticInsight shape."""
+        return cls._build({
             "candidate": candidate_info,
             "exam_metadata": exam_info,
             "precalculated_metrics": precalculated_metrics,
         })
 
     @classmethod
-    def _generate_deterministic_fallback(cls, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _build(cls, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Generates schema-compliant, data-grounded diagnostic insight deterministically without jargon."""
         metrics = payload.get("precalculated_metrics", {})
         exam_meta = payload.get("exam_metadata", {})
