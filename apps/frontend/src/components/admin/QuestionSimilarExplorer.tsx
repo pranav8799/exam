@@ -1,3 +1,4 @@
+import { MarkdownText } from '../common/MarkdownText';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Sparkles,
@@ -516,7 +517,7 @@ export function QuestionSimilarExplorer({
                         >
                           ({opt.option_label})
                         </span>
-                        <span>{opt.option_text || opt.text}</span>
+                        <span><MarkdownText text={opt.option_text || opt.text} inline /></span>
                         {isCorrect && (
                           <CheckCircle2 size={13} color="#16A34A" style={{ marginLeft: 'auto', flexShrink: 0 }} />
                         )}
@@ -579,10 +580,9 @@ export function QuestionSimilarExplorer({
                             </div>
                           )}
                           {solutions[item.question_id]?.detailed_solution && (
-                            <div style={{ marginBottom: 8, whiteSpace: 'pre-wrap' }}>
+                            <div style={{ marginBottom: 8 }}>
                               <strong>Detailed Solution:</strong>
-                              <br />
-                              {solutions[item.question_id].detailed_solution}
+                              <MarkdownText text={solutions[item.question_id].detailed_solution} style={{ marginTop: 6 }} />
                             </div>
                           )}
                           {solutions[item.question_id]?.reverse_logic && (

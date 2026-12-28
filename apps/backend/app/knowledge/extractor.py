@@ -67,7 +67,7 @@ def act_refs(text: str) -> List[str]:
 def related_refs_from_solution(solution_text: str) -> List[str]:
     """Recovers the "Related Articles / Acts / Cases" items from a stored solution text."""
     refs, collecting = [], False
-    for line in re.split(r"\n+", solution_text or ""):
+    for line in re.split(r"\n+", (solution_text or "").replace("**", "")):
         line = line.strip()
         if not line:
             continue

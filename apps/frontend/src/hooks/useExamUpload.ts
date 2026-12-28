@@ -3,6 +3,7 @@ import { PaperMode, StatusMessage } from '../types/exam';
 import { uploadExamPaper } from '../services/examService';
 import { ExamType } from '../types/examType';
 import { fetchActiveExamTypes } from '../services/examTypeService';
+import { PAPER_LANGUAGES, PaperLanguage, uploadLanguagePdf } from '../services/languagePdfService';
 import { clearExamIntegrityCache, invalidateExamReviewCache } from '../services/adminService';
 
 export interface ConflictModalState {
@@ -26,6 +27,9 @@ export function useExamUpload() {
   const [marksPerQuestion, setMarksPerQuestion] = useState('2');
   const [negativeMarks, setNegativeMarks] = useState('0.67');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+  // Optional Hindi and Marathi PDFs of the same paper, added once the English one is extracted
+  const [languageFiles, setLanguageFiles] = useState<Partial<Record<PaperLanguage, File>>>({});
 
   const [isUploading, setIsUploading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
@@ -121,7 +125,7 @@ export function useExamUpload() {
     setStatusMessage(null);
 
     try {
-      await uploadExamPaper({
+      const uploaded: any = await uploadExamPaper({
         examName,
         year,
         paperType,
@@ -136,6 +140,27 @@ export function useExamUpload() {
       });
       clearExamIntegrityCache();
       invalidateExamReviewCache();
+      const extras = paperMode === 'EXAM_WISE' ? PAPER_LANGUAGES.filter((l) => languageFiles[l.code]) : [];
+      const failed: string[] = [];
+      for (const l of extras) {
+        try {
+          await uploadLanguagePdf(uploaded.exam_id, l.code, languageFiles[l.code] as File);
+        } catch (err: any) {
+          failed.push(`${l.name}: ${err.message}`);
+        }
+      }
+      setLanguageFiles({});
+      setSelectedFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      if (failed.length > 0) {
+        setStatusMessage({
+          text: `The English paper was uploaded, but not every other PDF. ${failed.join(' ')} Upload it again from the paper's review page.`,
+          isError: true,
+        });
+        return false;
+      }
       setStatusMessage({
         text:
           paperMode === 'MIXED'
@@ -143,10 +168,6 @@ export function useExamUpload() {
             : `Question paper uploaded successfully. AI extraction pipeline is now processing in the background.`,
         isError: false,
       });
-      setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
       return true;
     } catch (err: any) {
       if (err.status === 409 && err.payload && err.payload.requires_confirmation) {
@@ -197,6 +218,8 @@ export function useExamUpload() {
     setSetCode,
     paperType,
     setPaperType,
+    languageFiles,
+    setLanguageFiles,
     marksPerQuestion,
     setMarksPerQuestion,
     negativeMarks,

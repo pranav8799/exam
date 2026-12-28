@@ -1,3 +1,4 @@
+import { PAPER_LANGUAGES } from '../../services/languagePdfService';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Upload,
@@ -755,6 +756,8 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
     setMarksPerQuestion,
     negativeMarks,
     setNegativeMarks,
+    languageFiles,
+    setLanguageFiles,
     selectedFile,
     setSelectedFile,
     isUploading,
@@ -1813,6 +1816,51 @@ export function UploadReviewView({ onNavigate, initialTab = 'PIPELINE_ONLY' }: U
                 Supports standard PDF question papers (Max 50MB)
               </div>
             </div>
+
+            {/* The same paper in Hindi and Marathi (optional) */}
+            {paperMode === 'EXAM_WISE' && (
+              <fieldset style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius)', padding: '12px 14px 14px', margin: '0 0 20px' }}>
+                <legend style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', padding: '0 6px' }}>
+                  Same paper in Hindi and Marathi (optional)
+                </legend>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
+                  {PAPER_LANGUAGES.filter((l) => l.code !== 'en').map((l) => (
+                    <div key={l.code}>
+                      <label htmlFor={`language-pdf-${l.code}`} style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                        {l.name} PDF ({l.native})
+                      </label>
+                      <input
+                        id={`language-pdf-${l.code}`}
+                        key={languageFiles[l.code] ? 'chosen' : 'empty'}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) setLanguageFiles((prev) => ({ ...prev, [l.code]: file }));
+                        }}
+                        style={{ display: languageFiles[l.code] ? 'none' : 'block', width: '100%', fontSize: 12.5, color: 'var(--text-secondary)' }}
+                      />
+                      {languageFiles[l.code] && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--deep-navy)' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{languageFiles[l.code]?.name}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove the ${l.name} PDF`}
+                            onClick={() => setLanguageFiles((prev) => ({ ...prev, [l.code]: undefined }))}
+                            style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#DC2626', fontWeight: 700 }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Use the same question numbers and option letters as the English PDF. You can also add these later from the paper&apos;s review page.
+                </p>
+              </fieldset>
+            )}
 
             {/* Footer Row */}
             <div

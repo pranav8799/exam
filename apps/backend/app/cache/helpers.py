@@ -113,6 +113,8 @@ async def invalidate_question_cache(
 
     q_id_str = str(question_id)
     await cache.delete_pattern(f"{prefix}:questions:detail:{q_id_str}*")
+    # The solution card students see, in every language
+    await cache.delete_pattern(f"{prefix}:questions:solution:{q_id_str}:*")
     await cache.delete_pattern(f"{prefix}:questions:list*")
     # Any question can appear in other questions' similar lists (e.g. once it is published).
     await cache.delete_pattern(f"{prefix}:questions:similar*")

@@ -12,6 +12,9 @@ import {
   FolderTree,
 } from 'lucide-react';
 import { AdminQuestionPublicationCard, AdminQuestionPublicationData } from './AdminQuestionPublicationCard';
+import { RichTextArea } from './RichTextArea';
+import { MarkdownText } from '../common/MarkdownText';
+import { PAPER_LANGUAGES, PaperLanguage } from '../../services/languagePdfService';
 import { resolveQuestionType } from '../../utils/questionType';
 
 export interface QuestionReviewOption {
@@ -22,6 +25,8 @@ export interface QuestionReviewOption {
   distractor_analysis?: string | null;
   why_tempting?: string | null;
   whats_actually_true?: string | null;
+  closeness_score?: number | null;
+  translations?: Record<string, string>;
 }
 
 export interface QuestionReviewHierarchyLink {
@@ -47,7 +52,10 @@ export interface QuestionReviewData extends AdminQuestionPublicationData {
   core_concept_raw?: string | null;
   nature_raw?: string | null;
   approach_raw?: string | null;
+  // Which languages have their own text (question_text falls back to English)
+  translations?: Record<string, string>;
   explanation?: {
+    language?: string;
     detailed_solution?: string | null;
     reverse_logic?: string | null;
     common_traps?: string[];
@@ -56,22 +64,24 @@ export interface QuestionReviewData extends AdminQuestionPublicationData {
 }
 
 export interface QuestionReviewSavePayload {
+  language: PaperLanguage;
   question_text: string;
-  passage_text: string | null;
-  difficulty: string;
-  marks: number;
-  negative_marks: number;
-  expected_time_seconds: number;
+  passage_text?: string | null;
+  // The fields below are shared by all languages; a Hindi or Marathi edit does not send them
+  difficulty?: string;
+  marks?: number;
+  negative_marks?: number;
+  expected_time_seconds?: number;
   status: string;
   question_type_tag?: string | null;
   cognitive_skill?: string | null;
-  subject_name: string | null;
-  topic_name: string | null;
-  subtopic_name: string | null;
-  hierarchy_links: QuestionReviewHierarchyLink[];
-  detailed_solution: string;
-  common_traps: string[];
-  key_takeaways: string[];
+  subject_name?: string | null;
+  topic_name?: string | null;
+  subtopic_name?: string | null;
+  hierarchy_links?: QuestionReviewHierarchyLink[];
+  detailed_solution?: string;
+  common_traps?: string[];
+  key_takeaways?: string[];
   options: {
     option_id?: string | number;
     option_label: string;
@@ -79,6 +89,7 @@ export interface QuestionReviewSavePayload {
     is_correct: boolean;
     display_order: number;
     distractor_analysis: string;
+    closeness_score?: number;
   }[];
 }
 
@@ -89,10 +100,13 @@ interface EditableOption {
   is_correct: boolean;
   // Not edited here (the solution covers every option); sent back unchanged so saving keeps it
   distractor_analysis?: string;
+  closeness_score?: number;
 }
 
 interface QuestionReviewCardProps {
   question: QuestionReviewData;
+  /** Language shown and edited */
+  language?: PaperLanguage;
   isEditing: boolean;
   saving: boolean;
   onStartEdit: () => void;
@@ -227,12 +241,18 @@ function TextChipList({
   );
 }
 
-export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, onCancelEdit, onSave }: QuestionReviewCardProps) {
+export function QuestionReviewCard({ question, language = 'en', isEditing, saving, onStartEdit, onCancelEdit, onSave }: QuestionReviewCardProps) {
   const displayType = resolveQuestionType(
     question.question_type_tag,
     question.cognitive_skill,
     (question as any).metadata?.cognitive_skill,
   );
+  const languageInfo = PAPER_LANGUAGES.find((l) => l.code === language) || PAPER_LANGUAGES[0];
+  const isTranslation = language !== 'en';
+  // Without text of its own the question arrives in English; that text must not be saved as Hindi or Marathi
+  const hasOwnText = !isTranslation || Boolean(question.translations?.[language]?.trim());
+  const hasOwnSolution = !isTranslation || question.explanation?.language === languageInfo.dbName;
+  const [formError, setFormError] = useState<string | null>(null);
   const [questionText, setQuestionText] = useState('');
   const [passageText, setPassageText] = useState('');
   const [showPassage, setShowPassage] = useState(false);
@@ -254,7 +274,8 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
   useEffect(() => {
     if (!isEditing) return;
 
-    setQuestionText(question.question_text || '');
+    setFormError(null);
+    setQuestionText(hasOwnText ? question.question_text || '' : '');
     setPassageText(question.passage_text || '');
     setShowPassage(Boolean(question.passage_text && question.passage_text.trim().length > 0));
     setSubjectName(question.subject_name || '');
@@ -271,9 +292,9 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
     setMarks(question.marks ?? 2.0);
     setNegativeMarks(question.negative_marks ?? 0.66);
     setExpectedTime(question.expected_time_seconds ?? 60);
-    setDetailedSolution(question.explanation?.detailed_solution || '');
-    setCommonTraps(question.explanation?.common_traps ? [...question.explanation.common_traps] : []);
-    setKeyTakeaways(question.explanation?.key_takeaways ? [...question.explanation.key_takeaways] : []);
+    setDetailedSolution(hasOwnSolution ? question.explanation?.detailed_solution || '' : '');
+    setCommonTraps(hasOwnSolution && question.explanation?.common_traps ? [...question.explanation.common_traps] : []);
+    setKeyTakeaways(hasOwnSolution && question.explanation?.key_takeaways ? [...question.explanation.key_takeaways] : []);
     setShowConceptLinks(false);
 
     const rawH = question.hierarchy && question.hierarchy.length > 0 ? question.hierarchy : [];
@@ -304,15 +325,19 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
         : ['A', 'B', 'C', 'D'].map((label) => ({ option_label: label, option_text: '', is_correct: false }));
 
     setOptions(
-      rawOpts.map((opt) => ({
-        option_id: opt.option_id,
-        option_label: opt.option_label,
-        option_text: opt.option_text || '',
-        is_correct: Boolean(opt.is_correct),
-        distractor_analysis: opt.distractor_analysis || '',
-      }))
+      rawOpts.map((opt) => {
+        const ownText = !isTranslation || Boolean(opt.translations?.[language]?.trim());
+        return {
+          option_id: opt.option_id,
+          option_label: opt.option_label,
+          option_text: ownText ? opt.option_text || '' : '',
+          is_correct: Boolean(opt.is_correct),
+          distractor_analysis: ownText ? opt.distractor_analysis || '' : '',
+          closeness_score: opt.closeness_score ?? undefined,
+        };
+      })
     );
-  }, [isEditing, question]);
+  }, [isEditing, question, language]);
 
   if (!isEditing) {
     const commonTrapsList = question.explanation?.common_traps || [];
@@ -378,9 +403,15 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
             }}
           >
             <Edit3 size={13} color="var(--primary-red)" />
-            Edit Question
+            {isTranslation ? `Edit ${languageInfo.name} text` : 'Edit Question'}
           </button>
         </div>
+
+        {!hasOwnText && (
+          <p role="status" style={{ margin: '0 0 12px', padding: '10px 14px', fontSize: 13, color: '#92400E', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A' }}>
+            This question has no {languageInfo.name} text yet, so students see the English text below.
+          </p>
+        )}
 
         <AdminQuestionPublicationCard question={question} questionNumber={question.question_number_in_paper} style={{ marginBottom: 16 }} />
 
@@ -392,10 +423,10 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
             </div>
             <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13, color: '#92400E', lineHeight: 1.6 }}>
               {commonTrapsList.map((trap, i) => (
-                <li key={`trap-${i}`}>{trap}</li>
+                <li key={`trap-${i}`}><MarkdownText text={trap} inline /></li>
               ))}
               {keyTakeawaysList.map((tk, i) => (
-                <li key={`takeaway-${i}`}>{tk}</li>
+                <li key={`takeaway-${i}`}><MarkdownText text={tk} inline /></li>
               ))}
             </ul>
           </div>
@@ -408,7 +439,39 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
     setOptions((prev) => prev.map((o, i) => (i === idx ? { ...o, ...patch } : o)));
   };
 
+  const save = (publishAfterSave: boolean) => {
+    if (isTranslation && (!questionText.trim() || options.some((o) => !o.option_text.trim()))) {
+      setFormError(`Fill in the ${languageInfo.name} question and every option before saving.`);
+      return;
+    }
+    setFormError(null);
+    onSave(buildPayload(publishAfterSave), publishAfterSave);
+  };
+
   const buildPayload = (publishAfterSave: boolean): QuestionReviewSavePayload => {
+    const optionRows = options.map((opt, idx) => ({
+      option_id: toNumericId(opt.option_id),
+      option_label: opt.option_label,
+      option_text: opt.option_text,
+      is_correct: opt.is_correct,
+      display_order: idx + 1,
+      distractor_analysis: opt.distractor_analysis || '',
+      closeness_score: opt.closeness_score,
+    }));
+    if (isTranslation) {
+      const writesSolution = hasOwnSolution || Boolean(detailedSolution.trim());
+      return {
+        language,
+        question_text: questionText,
+        // Unchanged passages stay out: they may be the English one shown as a stand-in
+        passage_text: passageText !== (question.passage_text || '') ? passageText : undefined,
+        status: publishAfterSave ? 'PUBLISHED' : question.status,
+        detailed_solution: writesSolution ? detailedSolution : undefined,
+        common_traps: writesSolution ? commonTraps : undefined,
+        key_takeaways: writesSolution ? keyTakeaways : undefined,
+        options: optionRows,
+      };
+    }
     const primary = hierarchyLinks.find((h) => h.is_primary) || hierarchyLinks[0];
     const finalSubject = subjectName || primary?.subject_name || null;
     const finalTopic = topicName || primary?.topic_name || null;
@@ -430,6 +493,7 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
     });
 
     return {
+      language,
       question_text: questionText,
       passage_text: passageText || null,
       difficulty,
@@ -446,20 +510,18 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
       detailed_solution: detailedSolution,
       common_traps: commonTraps,
       key_takeaways: keyTakeaways,
-      options: options.map((opt, idx) => ({
-        option_id: toNumericId(opt.option_id),
-        option_label: opt.option_label,
-        option_text: opt.option_text,
-        is_correct: opt.is_correct,
-        display_order: idx + 1,
-        distractor_analysis: opt.distractor_analysis || '',
-      })),
+      options: optionRows,
     };
   };
 
   return (
-    <div>
-      <div style={sectionStyle}>
+    <div lang={language}>
+      {isTranslation && (
+        <p style={{ margin: '0 0 14px', padding: '10px 14px', fontSize: 13, color: '#1D4ED8', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+          You are editing the {languageInfo.name} text. The correct answer, marks and classification are shared by all languages: switch to English to change them.
+        </p>
+      )}
+      <div style={{ ...sectionStyle, display: isTranslation ? 'none' : undefined }}>
         <div style={sectionTitleStyle}>Classification</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 12 }}>
           <div>
@@ -645,10 +707,11 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
             style={{ ...textareaStyle, marginBottom: 10, backgroundColor: '#F8FAFC' }}
           />
         )}
-        <textarea
+        <RichTextArea
+          label="question text"
           rows={8}
           value={questionText}
-          onChange={(e) => setQuestionText(e.target.value)}
+          onChange={setQuestionText}
           placeholder="Enter the full question statement..."
           style={{ ...textareaStyle, minHeight: 160 }}
         />
@@ -683,18 +746,20 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
                 >
                   {opt.option_label}
                 </div>
-                <textarea
+                <RichTextArea
+                  label={`option ${opt.option_label}`}
                   rows={2}
                   value={opt.option_text}
-                  onChange={(e) => setOption(idx, { option_text: e.target.value })}
+                  onChange={(v) => setOption(idx, { option_text: v })}
                   placeholder={`Option ${opt.option_label} text...`}
                   style={{ ...textareaStyle, minHeight: 56, flex: 1, minWidth: 180, borderColor: opt.is_correct ? '#86EFAC' : '#CBD5E1' }}
                 />
                 <button
                   type="button"
+                  disabled={isTranslation}
                   onClick={() => setOptions((prev) => prev.map((o, i) => ({ ...o, is_correct: i === idx })))}
                   style={{
-                    display: 'inline-flex',
+                    display: isTranslation && !opt.is_correct ? 'none' : 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
                     fontSize: 12,
@@ -717,13 +782,17 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
 
       <div style={sectionStyle}>
         <div style={sectionTitleStyle}>Detailed Solution</div>
-        <textarea
+        <RichTextArea
+          label="solution"
           rows={12}
           value={detailedSolution}
-          onChange={(e) => setDetailedSolution(e.target.value)}
+          onChange={setDetailedSolution}
           placeholder="Step-by-step comprehensive solution..."
           style={{ ...textareaStyle, minHeight: 220 }}
         />
+        <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+          Start a line with “- ” for a bullet. Leave an empty line before and after a heading.
+        </p>
       </div>
 
       <div style={sectionStyle}>
@@ -749,6 +818,9 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
       </div>
 
 
+      {formError && (
+        <p role="alert" style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600, color: '#B91C1C', textAlign: 'right' }}>{formError}</p>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
         <button
           type="button"
@@ -760,7 +832,7 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
         </button>
         <button
           type="button"
-          onClick={() => onSave(buildPayload(false), false)}
+          onClick={() => save(false)}
           disabled={saving}
           style={{ padding: '9px 16px', border: '1px solid #CBD5E1', backgroundColor: 'var(--bg-card)', color: 'var(--deep-navy)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
         >
@@ -768,7 +840,7 @@ export function QuestionReviewCard({ question, isEditing, saving, onStartEdit, o
         </button>
         <button
           type="button"
-          onClick={() => onSave(buildPayload(true), true)}
+          onClick={() => save(true)}
           disabled={saving}
           style={{
             padding: '9px 18px',

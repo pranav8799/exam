@@ -1063,3 +1063,30 @@ input::-ms-clear {
 [data-filters-locked] [data-dropdown-container] > button > svg {
   display: none;
 }
+
+/* Markdown text of questions and solutions. The reset above removes the browser's own spacing, which
+   hid bullets and pushed headings against the text around them. */
+.rich-text > * + * {
+  margin-top: 8px;
+}
+.rich-text ul,
+.rich-text ol {
+  padding-left: 22px;
+  white-space: normal;
+}
+.rich-text ul {
+  list-style: disc;
+}
+.rich-text ol {
+  list-style: decimal;
+}
+.rich-text li + li {
+  margin-top: 4px;
+}
+.rich-text ul + p,
+.rich-text ol + p {
+  margin-top: 14px;
+}
+.rich-text strong {
+  font-weight: 700;
+}

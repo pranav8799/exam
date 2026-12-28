@@ -13,8 +13,8 @@ _REVERSE_LOGIC = re.compile(r"\s*(?:[◆■▪●•·*#]+|\bu)?\s*Reverse\s+Log
 _OTHER_OPTIONS = re.compile(r"\s*[◆■▪●•·*#]*\s*Why\s+(?:the\s+)?other\s+options\s+are\s+wrong.*\Z", re.IGNORECASE | re.DOTALL)
 _TYPE_TAG = re.compile(r"^\s*\[Type:[^\]]*\]\s*$", re.IGNORECASE | re.MULTILINE)
 # Section labels of the newer solution layout; "Must Know" and "Exam Tip" often follow a sentence on the same line
-_HEADINGS = re.compile(r"(?:^|(?<=[.!?)\]'\"])\s+|\n)(Concept / Background|Question Analysis|Must Know / Related Facts)\s*(?:\n|$)")
-_EXAM_TIP = re.compile(r"(?:^|\s+)Exam Tip:\s*")
+_HEADINGS = re.compile(r"(?:^|(?<=[.!?)\]'\"])\s+|\n)(?:\*\*)?(Concept / Background|Question Analysis|Must Know / Related Facts)(?:\*\*)?\s*(?:\n|$)")
+_EXAM_TIP = re.compile(r"(?:^|\s+)(?:\*\*)?Exam Tip:(?:\*\*)?\s*")
 _ENDS_SENTENCE = re.compile(r"[.!?:;][\"'”’)\]]*$")
 _LIST_ITEM = re.compile(r"^(?:\d{1,2}[.)]|[-*+])\s")
 _CLOSING_PROMPT = re.compile(
@@ -93,5 +93,5 @@ def solution_markdown(text: str) -> str:
 def plain_text(markdown: str) -> str:
     """One line of plain text, for titles, slugs and length checks."""
     text = re.sub(r"^\s*\|[\s:|-]+\|\s*$", " ", markdown, flags=re.MULTILINE)
-    text = re.sub(r"^#+\s+", "", text, flags=re.MULTILINE).replace("|", " ")
+    text = re.sub(r"^#+\s+", "", text, flags=re.MULTILINE).replace("|", " ").replace("**", "")
     return re.sub(r"\s+", " ", text).strip()

@@ -21,6 +21,8 @@ from app.pipeline.regex_question_parser import (
 )
 from app.pipeline.batch_processor import BatchQuestionRegistrar
 from app.pipeline import progress
+from app.pipeline.rich_format import apply_pdf_formatting
+from app.pipeline.rich_pdf_text import read_rich_pages
 from app.config.logger import setup_logger, TaskLoggerAdapter
 
 logger = setup_logger("ExamPipeline")
@@ -63,6 +65,23 @@ async def node_ocr_convert(state: OverallPipelineState) -> dict:
         "docling_tables": ocr_result["tables"],
         "docling_page_images": ocr_result["page_images"],
     }
+
+
+async def _keep_pdf_formatting(pdf_path: Optional[str], records: List[QuestionRecord], log) -> None:
+    """Bold, headings and bullets of the PDF, added to the parsed records. Never stops an extraction."""
+    if not pdf_path or not records:
+        return
+    try:
+        from app.utils.pdf_utils import ensure_local_pdf
+
+        local_pdf = await ensure_local_pdf(pdf_path)
+        loop = asyncio.get_running_loop()
+        pages = await loop.run_in_executor(None, read_rich_pages, str(local_pdf))
+        result = apply_pdf_formatting(records, pages)
+        log.info(f"🅱️ [FORMATTING] Bold and bullets kept on {len(result['formatted'])} solution(s); "
+                 f"{len(result['kept_plain'])} left as plain text.")
+    except Exception as err:
+        log.warning(f"Could not read the PDF's bold and bullets; solutions stay plain text: {err}")
 
 
 async def node_regex_parse_and_stitch(state: OverallPipelineState) -> dict:
@@ -109,6 +128,8 @@ async def node_regex_parse_and_stitch(state: OverallPipelineState) -> dict:
             next_q_start_page=next_q_start_page,
         )
         records.append(rec)
+
+    await _keep_pdf_formatting(state.get("pdf_path"), records, log)
 
     async def report_saved(handled: int, total: int) -> None:
         await progress.report_extraction_progress(

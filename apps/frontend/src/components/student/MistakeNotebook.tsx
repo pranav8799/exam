@@ -1,3 +1,4 @@
+import { stripBold } from '../../utils/boldText';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, ChevronUp, Crown, NotebookPen, PenLine, PlayCircle, RefreshCw, RotateCcw } from 'lucide-react';
@@ -256,7 +257,7 @@ export function MistakeNotebook({ embedded = false }: { embedded?: boolean }) {
                     {/* Short preview; the solver shows the full question instead */}
                     {!solving[m.question_id] && (
                       <p style={{ fontSize: 14.5, lineHeight: 1.5, color: 'var(--text-primary)', margin: '0 0 10px', whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>
-                        {m.question_text}
+                        {stripBold(m.question_text)}
                       </p>
                     )}
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>

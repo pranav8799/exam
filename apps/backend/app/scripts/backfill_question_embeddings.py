@@ -69,8 +69,13 @@ logger = setup_logger("BackfillQuestionEmbeddings")
 MAX_EXPLANATION_CHARS = 8000
 
 
+def _without_bold(text: Optional[str]) -> str:
+    """Bold marks are formatting, not content: the same words must give the same vector and hash."""
+    return (text or "").replace("**", "")
+
+
 def explanation_text_for_embedding(solution: Optional[str]) -> Optional[str]:
-    clean = (solution or "").strip()
+    clean = _without_bold(solution).strip()
     return clean[:MAX_EXPLANATION_CHARS] if clean else None
 
 
@@ -154,8 +159,8 @@ async def fetch_question_candidates(
 
         candidates = []
         for qid in q_ids:
-            q_txt = q_texts.get(qid, "").strip()
-            ans_txt = ans_texts.get(qid, "").strip() if ans_texts.get(qid) else None
+            q_txt = _without_bold(q_texts.get(qid)).strip()
+            ans_txt = _without_bold(ans_texts.get(qid)).strip() if ans_texts.get(qid) else None
             expl_txt = explanation_text_for_embedding(expl_texts.get(qid))
             q_hash = compute_sha256(q_txt)
             ans_hash = compute_sha256(ans_txt)

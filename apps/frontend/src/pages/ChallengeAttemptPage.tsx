@@ -1,3 +1,4 @@
+import { MarkdownText } from '../components/common/MarkdownText';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Clock, ChevronLeft, ChevronRight, Flag, Crown, Medal, Trophy, ArrowRight } from 'lucide-react';
@@ -261,7 +262,9 @@ export function ChallengeAttemptPage() {
             backgroundColor: 'var(--bg-card)', marginBottom: 20,
           }}
         >
-          <p style={{ fontSize: 16, color: 'var(--text-main)', lineHeight: 1.6, marginBottom: 20 }}>{currentQuestion.text}</p>
+          <div style={{ fontSize: 16, color: 'var(--text-main)', lineHeight: 1.6, marginBottom: 20 }}>
+            <MarkdownText text={currentQuestion.text} />
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {currentQuestion.options.map((opt) => {
               const isSelected = selectedOption === opt.option_id;
@@ -276,7 +279,7 @@ export function ChallengeAttemptPage() {
                     color: 'var(--text-main)', fontSize: 14, display: 'flex', gap: 10,
                   }}
                 >
-                  <strong>{opt.option_label}.</strong> {opt.text}
+                  <strong>{opt.option_label}.</strong> <span><MarkdownText text={opt.text} inline /></span>
                 </button>
               );
             })}

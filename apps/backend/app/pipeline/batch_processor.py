@@ -34,7 +34,8 @@ from app.pipeline.batch_schema import BatchProcessingSummary
 from app.pipeline.dsu_stitcher import async_crop_and_save_asset
 from app.pipeline.knowledge_tags import knowledge_tags_from_record
 from app.pipeline.regex_question_parser import QuestionRecord
-from app.pipeline.patterns import extract_option_analysis_from_text, clean_correct_option_text
+from app.pipeline.patterns import extract_option_analysis_from_text
+from app.pipeline.rich_format import correct_option_markdown, strip_markdown
 from app.pipeline.state import PageExtractionPayload
 from app.storage.base import BaseStorageProvider
 from app.utils.question_type import clean_question_type
@@ -921,7 +922,7 @@ class BatchQuestionRegistrar:
                                 # Format Distractor Analysis
                                 if is_correct:
                                     raw_sol = rec.solution_text or ""
-                                    distractor_text = clean_correct_option_text(raw_sol)
+                                    distractor_text = correct_option_markdown(raw_sol)
                                 else:
                                     rl_data = rec.reverse_logic.get(norm_label)
                                     if rl_data:
@@ -929,7 +930,7 @@ class BatchQuestionRegistrar:
                                         whats_t = rl_data.get("whats_actually_true", "").strip()
                                         distractor_text = f"Why it seems tempting — {why_t}\n\nWhat's actually true — {whats_t}"
                                     elif rec.solution_text:
-                                        distractor_text = extract_option_analysis_from_text(rec.solution_text, norm_label)
+                                        distractor_text = extract_option_analysis_from_text(strip_markdown(rec.solution_text), norm_label)
                                     else:
                                         distractor_text = None
 

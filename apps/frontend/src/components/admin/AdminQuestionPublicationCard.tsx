@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MarkdownText } from '../common/MarkdownText';
 import { stripRepeatedOptionLabel } from '../../utils/optionText';
 import { resolveQuestionType } from '../../utils/questionType';
 import { QuestionAssetImages, type QuestionAsset } from '../common/QuestionAssetImages';
@@ -179,8 +180,10 @@ export function AdminQuestionPublicationCard({
   // Find correct option
   const correctOption = question.options.find((opt) => opt.is_correct);
 
-  // Solution bullets
-  const solutionBullets = parseSolutionBullets(question.explanation?.detailed_solution);
+  // Solutions with their own bullets or headings are shown as written; older plain text gets a bullet per paragraph
+  const solutionText = question.explanation?.detailed_solution?.trim() || '';
+  const solutionIsFormatted = /^\s*(?:[-*+]\s|#{1,6}\s|\|)|\*\*/m.test(solutionText);
+  const solutionBullets = solutionIsFormatted ? [] : parseSolutionBullets(solutionText);
 
   return (
     <div
@@ -281,7 +284,8 @@ export function AdminQuestionPublicationCard({
       <div
         style={{
           fontSize: '15.5px',
-          fontWeight: 700,
+          // Lighter when a part is bold, or that part would not stand out
+          fontWeight: question.question_text?.includes('**') ? 500 : 700,
           color: 'var(--deep-navy)',
           lineHeight: 1.55,
           marginBottom: '14px',
@@ -324,7 +328,7 @@ export function AdminQuestionPublicationCard({
               ({formatOptionKey(opt.option_label)})
             </span>
             <span style={{ flex: 1, fontWeight: 500 }}>
-              {cleanOptionText(opt.option_text, opt.option_label) || '(Empty Option)'}
+              <MarkdownText text={cleanOptionText(opt.option_text, opt.option_label) || '(Empty Option)'} inline />
             </span>
           </div>
         ))}
@@ -339,7 +343,8 @@ export function AdminQuestionPublicationCard({
           marginBottom: '16px',
         }}
       >
-        Answer: ({formatOptionKey(correctOption?.option_label) || '?'}) {cleanOptionText(correctOption?.option_text, correctOption?.option_label)}
+        Answer: ({formatOptionKey(correctOption?.option_label) || '?'}){' '}
+        <MarkdownText text={cleanOptionText(correctOption?.option_text, correctOption?.option_label)} inline />
       </div>
 
       {/* 6. SOLUTION SECTION */}
@@ -355,7 +360,9 @@ export function AdminQuestionPublicationCard({
           Solution:
         </div>
 
-        {solutionBullets.length > 0 ? (
+        {solutionIsFormatted ? (
+          <MarkdownText text={solutionText} style={{ fontSize: '14px', lineHeight: 1.65, color: '#1E293B' }} />
+        ) : solutionBullets.length > 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {solutionBullets.map((bullet, idx) => (
               <div

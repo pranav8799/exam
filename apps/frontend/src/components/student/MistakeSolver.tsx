@@ -1,3 +1,4 @@
+import { MarkdownText } from '../common/MarkdownText';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { guardedFetch } from '../../utils/apiGuard';
@@ -96,7 +97,9 @@ export function MistakeSolver({ questionId, onSolved }: Props) {
           {q.passage_text}
         </p>
       )}
-      <p style={{ fontSize: 14.5, lineHeight: 1.55, color: 'var(--text-primary)', margin: '0 0 12px', whiteSpace: 'pre-line', wordBreak: 'break-word' }}>{q.question_text}</p>
+      <div style={{ fontSize: 14.5, lineHeight: 1.55, color: 'var(--text-primary)', margin: '0 0 12px', whiteSpace: 'pre-line', wordBreak: 'break-word' }}>
+        <MarkdownText text={q.question_text} />
+      </div>
 
       <div role="radiogroup" aria-label="Options" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {q.options.map((o) => {
@@ -120,7 +123,7 @@ export function MistakeSolver({ questionId, onSolved }: Props) {
               }}
             >
               <b style={{ flexShrink: 0 }}>{cleanLabel(o.option_label)}.</b>
-              <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>{o.option_text}</span>
+              <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}><MarkdownText text={o.option_text} inline /></span>
               {showRight && <CheckCircle2 size={17} color="#16A34A" style={{ flexShrink: 0 }} aria-label="Correct answer" />}
               {showWrong && <XCircle size={17} color="#DC2626" style={{ flexShrink: 0 }} aria-label="Your answer" />}
             </button>

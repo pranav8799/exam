@@ -398,6 +398,87 @@ async def upload_question_paper(
     }
 
 
+MAX_LANGUAGE_PDF_MB = 50
+
+
+@router.post("/exams/{exam_id}/language-pdf")
+async def upload_language_pdf(
+    exam_id: int,
+    file: UploadFile = File(..., description="The paper's Hindi or Marathi PDF"),
+    language: str = Form(..., description="'hi' or 'mr'"),
+    db: AsyncSession = Depends(get_async_session),
+    admin: User = Depends(require_admin_section("admin.upload")),
+):
+    """
+    Adds the Hindi or Marathi PDF of a paper to its English questions, matched by question number and
+    option letter. Can be sent right after the English upload: it then waits for that extraction.
+    """
+    from app.services import exam_activity_service as activity
+    from app.services import language_pdf_service as language_pdfs
+    from app.services.translation_coverage_service import is_translating
+    from app.utils.pdf_utils import is_valid_pdf
+
+    code = language_pdfs.readable_language(language)
+    if not code:
+        raise HTTPException(status_code=422, detail="Choose Hindi or Marathi for this PDF.")
+    exam = await db.get(Exam, exam_id)
+    if not exam or str(exam.code or "").startswith("DYN_"):
+        raise HTTPException(status_code=404, detail="Paper not found.")
+    if not await language_pdfs.question_count(db, exam_id) and not await language_pdfs.english_paper_is_extracting(db, exam_id):
+        raise HTTPException(status_code=409, detail="This paper has no English questions yet. Upload the English PDF first.")
+    if await is_translating(db, exam_id):
+        raise HTTPException(status_code=409, detail="An AI translation of this paper is running. Wait for it to end, then upload the PDF.")
+
+    temp_dir = Path("./temp_uploads").resolve()
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = temp_dir / f"language_{exam_id}_{code}_{uuid.uuid4().hex}.pdf"
+    try:
+        content = await file.read(MAX_LANGUAGE_PDF_MB * 1024 * 1024 + 1)
+        if len(content) > MAX_LANGUAGE_PDF_MB * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"The PDF is larger than {MAX_LANGUAGE_PDF_MB} MB.")
+        await asyncio.to_thread(temp_path.write_bytes, content)
+        if not content.startswith(b"%PDF") or not await asyncio.to_thread(is_valid_pdf, temp_path):
+            raise HTTPException(status_code=422, detail="This file is not a readable PDF.")
+        await get_storage_provider().upload_file(temp_path, language_pdfs.storage_key(exam, code))
+    finally:
+        cleanup_file(temp_path)
+
+    name = language_pdfs.get_language_info(code).name
+    await activity.record(
+        "LANGUAGE_PDF_UPLOADED", stage="translation", status=activity.INFO, exam=exam, actor=admin,
+        message=f"{name} PDF '{file.filename}' uploaded.", details={"language": code, "filename": file.filename},
+        session=db,
+    )
+    state = await language_pdfs.start_import(db, exam, code, admin.id)
+    return {
+        "exam_id": str(exam_id),
+        "language": code,
+        "state": state,
+        "message": f"{name} PDF received. " + (
+            "It is added as soon as the English paper is extracted." if state == "WAITING_FOR_ENGLISH_PAPER"
+            else "Its questions are being matched to the English paper."
+        ),
+    }
+
+
+@router.get("/exams/{exam_id}/language-pdfs")
+async def get_language_pdf_status(
+    exam_id: int,
+    db: AsyncSession = Depends(get_async_session),
+    _: User = Depends(require_admin_section("admin.upload", "admin.review")),
+):
+    """Hindi and Marathi PDFs of a paper: progress of the last upload, problems found, questions covered."""
+    from app.services import language_pdf_service as language_pdfs
+
+    if not await db.get(Exam, exam_id):
+        raise HTTPException(status_code=404, detail="Paper not found.")
+    return {
+        "exam_id": str(exam_id),
+        "english_questions": await language_pdfs.question_count(db, exam_id),
+        "languages": await language_pdfs.import_status(db, exam_id),
+    }
+
+
 @router.get("/questions-status/{exam_identifier}")
 async def get_exam_questions_extraction_status(
     exam_identifier: str,
