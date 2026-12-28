@@ -1,12 +1,11 @@
 # Admin guide: from a PDF to a paper students can take
 
 **For:** the website owner and admins who upload question papers.
-**Last updated:** 21 Dec 2026.
+**Last updated:** 28 Dec 2026.
 
 This guide walks one paper through every step, from uploading the PDF to students taking it with
 similar questions. It also explains the **activity log** (who did what to a paper, and exactly when),
-the **Translations** tracker (what is translated, what is left and what it will cost), the **Logs** page
-(every warning and error from everywhere) and what it means when a button is greyed out.
+the **Logs** page (every warning and error from everywhere) and what it means when a button is greyed out.
 
 ---
 
@@ -16,21 +15,21 @@ the **Translations** tracker (what is translated, what is left and what it will 
  1. Upload PDF ──► 2. Extraction ──► 4. Review & approve ──► 5. Publish ──► 6. Vectors ──► 7. Similar lists
    (you)           (automatic)        (you, per question)     (you)          (you, batch)    (you, batch)
                         │
-                        └──► 3. Translation (you, batch, from the Translations tracker; never automatic)
+                        └──► 3. Hindi and Marathi (you, by uploading their PDFs)
 ```
 
 | # | Step | Who starts it | Where in the admin | Done when |
 |---|------|---------------|--------------------|-----------|
 | 1 | Upload the PDF | You | **Upload & Exam Pipeline** → **Upload Paper** | The paper appears in the pipeline list |
 | 2 | Extraction (questions, options, answers, solutions) | Automatic, right after upload | Same page; watch the row's status | Status shows the questions extracted, ready for review |
-| 3 | Translation (Hindi, Marathi) | You, for many papers at once, after checking the cost | **Translations** → **Translate the backlog** | Paper shows **Complete** |
+| 3 | Hindi and Marathi | You, by uploading their PDFs | **Upload Paper** form, or the paper's page in **Question & Solution QA** | Every question has its text in both languages |
 | 4 | Review & approve every question | You | **Question & Solution QA** | Every question is **Verified** |
 | 5 | Publish the paper | You | **Question & Solution QA** → **Approve & Publish Package** | Paper shows **Published (Live)** |
 | 6 | Build vectors (for search and similar questions) | You, for many papers at once | **Similar Questions** → *Search index* → **1. Vectors** | Shows **Up to date** |
 | 7 | Build similar-question lists | You, for many papers at once | **Similar Questions** → *Search index* → **2. Similar lists** | Shows **Up to date** |
 
-A paper is **ready** when steps 1, 2, 4, 5, 6 and 7 are done. Translation (step 3) doesn't hold the paper
-back: until it runs, Hindi and Marathi students see the English text.
+A paper is **ready** when steps 1, 2, 4, 5, 6 and 7 are done. Hindi and Marathi (step 3) doesn't hold the paper
+back: until their PDFs are added, Hindi and Marathi students see the English text.
 
 Students can take the paper after step 5. Steps 6 and 7 add the "similar questions" shown next to
 each question. Until they run, a newly published question shows no similar questions.
@@ -52,7 +51,6 @@ Open **Upload & Exam Pipeline** and click a paper's row. The panel that opens ha
 | **Part done** | Started but not finished (for example 97 of 100 questions approved). |
 | **To do** | Not started yet. A **Next:** line says what to do and where. |
 | **Failed** / **Stopped** | It ended without finishing. Check the activity log below it for the reason. |
-| **Switched off** | Translation is disabled on the server. |
 
 Below the journey is the paper's own **Activity log**: every event for that paper, newest first, with
 date, time (to the second), step, outcome and who did it. Tick **Hide per-question reviews** to leave out
@@ -103,71 +101,20 @@ how many missing, how many flagged) or `Extraction failed` (with the error), `Ex
 `Extraction failed` with "time limit". **Resume Task**, and stop/retry/restart requests, are logged with
 the name of the person who asked.
 
-### Step 3: Translation (manual, from the Translations tracker)
+### Step 3: Hindi and Marathi (from their own PDFs)
 
-**Nothing translates on its own.** Not after an upload, not on a schedule, not when a student opens a paper
-in Hindi or Marathi (they see the English until it is translated). Translation spends Gemini credits, so it
-only runs when you start it, after you have seen what it will cost. Do it once for a batch of papers, the same
-way as vectors.
+The site doesn't translate anything itself. You make the Hindi and Marathi versions of the paper as PDFs
+with the same questions, numbers and option letters as the English one, and upload them. Text you haven't
+added shows in English.
 
-Open **Translations**. From top to bottom:
+- Add them **on the upload form together with the English PDF**: they wait for its extraction, then import
+  by themselves. Or add them later from the paper's page in **Question & Solution QA**.
+- Each PDF is matched to the English questions by question number and option letter, and checked against
+  them. The paper's page shows how many questions got their text and lists the ones **to check**.
+- **Replace PDF** reads a corrected PDF and overwrites the language's text.
 
-1. **Funnel**: papers uploaded (and how many have a PDF) → papers with questions (and how many are
-   published) → questions, options and explanations → papers fully translated, partly translated, not
-   started → **texts left to translate** with the estimated cost of all of it.
-2. **Hindi / Marathi cards**: for each language, how many questions, options, explanations and option
-   analyses are translated, out of how many.
-3. **Translate the backlog**: choose
-   - **Papers**: every paper with something left, or only the papers you tick in the table at the bottom;
-   - **Languages**: Hindi, Marathi or both;
-   - **What to translate**: everything, question & option text only (what students see while answering),
-     or explanations & analyses only (shown after answering).
-
-   The **Estimated cost** updates as you choose: a likely amount in rupees and a low–high range, the number
-   of texts, characters, requests and tokens, the model and its price. The estimate uses the price list and
-   how many output tokens past translations really used (it says when there wasn't enough history yet).
-   The price list uses the 2027 Gemini price, so until 31 Dec 2026 the real cost is lower than the estimate.
-
-   **Spending cap (₹)** is prefilled with the high end of the estimate. The run stops by itself once it has
-   spent that much. Leave it empty for no cap.
-
-   Click **Start translation run** and confirm. Only one run can happen at a time.
-4. **Run in progress** (while a run is going): papers done out of how many, the paper being translated,
-   texts added, rupees spent against the cap and the estimate, requests made and failed. **Stop run** stops
-   it within a few seconds. Everything translated before the stop is kept.
-5. **Spend**: what translation has cost today, in the last 7 and 30 days and in total, and how many
-   requests failed in the last 24 hours.
-6. **Runs**: every run with who started it, what it covered, its outcome, texts added and rupees spent next
-   to the estimate. Click a run to see each paper it went through, and why one failed.
-7. **By paper**: each paper's coverage per language, how many texts are left and their estimated cost.
-   **Translate** on a row starts a run for that paper alone, capped at 1.5× its estimate. Tick rows to build
-   a selection for **Translate the backlog**.
-
-How a run ends:
-
-| Outcome | Why | What to do |
-|---------|-----|------------|
-| **Finished** | Everything selected is translated | Nothing |
-| **Finished with warnings** | Some papers failed (open the run to see which and why) | Start another run: it only does what is still left |
-| **Stopped** | You pressed **Stop run**, the spending cap was reached, or the worker's 100-minute limit was reached | Start another run to continue |
-| **Failed: out of credit** | Gemini said the account has no credit left. The run stops at once and **does not retry** | Add credit in Google AI Studio, then start another run |
-| **Failed: API key** | Gemini rejected the key | Fix `GEMINI_API_KEY` on the API and worker services |
-| **Failed: interrupted** | The API or worker restarted mid-run (no sign of life for 10 minutes) | Start another run |
-
-Good to know:
-
-- A run only translates what is **missing**: texts with no Hindi/Marathi version, and Hindi/Marathi texts that
-  are still the English wording (a failed earlier translation). Nothing is paid for twice.
-- Rejected questions and generated subject-wise tests are never translated.
-- If you change a question's English text during review, its existing Hindi and Marathi texts are not redone.
-- A run executes on the translation worker (`worker-translation`); if no worker is online, on the API.
-- `ENABLE_TRANSLATION_PIPELINE=false` on the API switches translation off entirely: the page says so and
-  nothing can be started.
-
-**Logged:** after extraction, `Translation waiting` ("translation is manual"). When a run covers a paper:
-`Translation queued` (for papers you picked), then `Translation completed` (how many texts were added,
-which languages) or `Translation failed` (the reason; saved translations are kept). Each run's start and
-end, with what it spent, is also on the **Logs** page.
+**Logged:** `Language pdf uploaded`, then `Language pdf imported` (how many questions, what to check) or
+`Language pdf failed` (the reason; nothing was changed).
 
 ### Step 4: Review and approve every question
 
@@ -242,11 +189,9 @@ system telling you there's nothing pending:
 |------|--------|---------------------------|------------------------|
 | Similar Questions → 1. Vectors | Build vectors | **Nothing to build** and the note *"No pending work: every question and solution already has its vectors."* | **Build vectors**: some questions or solutions have no vectors yet |
 | Similar Questions → 2. Similar lists | Build similar lists | **Nothing to build** and the note *"No pending work: every published question's similar list is up to date."* | **Build similar lists**: some subjects are out of date for the chosen ranking |
-| Translations (per paper) | Translate | **Nothing left** | Some texts of that paper aren't translated |
-| Translations → Translate the backlog | Start translation run | greyed, with *"Nothing left to translate in this selection."* | Something is left in the chosen papers, languages and parts |
 
 A button is also greyed out while a run is in progress (**Run in progress** / *"Run #N is in progress"*), or
-when the API key the job needs isn't set (or translation is switched off).
+when the API key the job needs isn't set.
 
 Switching the similar-lists ranking (with or without reranker) changes what counts as up to date: lists
 built one way are out of date for the other, so the button may become enabled when you switch.
@@ -268,9 +213,9 @@ built one way are out of date for the other, so the button may become enabled wh
 |--------|---------|
 | **Date & time** | When it happened, to the second, in your computer's time zone (it's stored in UTC). |
 | **Paper** | The paper's name and code, and its number (`#123`). A deleted paper keeps its name here. |
-| **Step** | Upload, Extraction, Translation, Review, Publish, Vectors, Similar questions or Deletion. Below it is the outcome: **Done**, **Started**, **Info**, **Attention** (finished with something to check) or **Failed**. |
+| **Step** | Upload, Extraction, Hindi and Marathi, Review, Publish, Vectors, Similar questions or Deletion. Below it is the outcome: **Done**, **Started**, **Info**, **Attention** (finished with something to check) or **Failed**. |
 | **What happened** | A plain sentence, for example "Extraction finished: 100 question(s) extracted, 2 flagged for a closer look." |
-| **By** | The admin's name (and email), **System (automatic)** for background work such as extraction or a translation run working through a paper, or **Command-line script** when a developer ran a script. |
+| **By** | The admin's name (and email), **System (automatic)** for background work such as extraction, or **Command-line script** when a developer ran a script. |
 
 ### Every event that is recorded
 
@@ -282,8 +227,8 @@ built one way are out of date for the other, so the button may become enabled wh
 | Extraction | Extraction completed | Questions saved; counts of extracted, missing and flagged |
 | Extraction | Extraction failed / stopped | Error, time limit, or stopped |
 | Extraction | Extraction resumed / retried / restarted / stop requested | Someone asked for it (**Resume Task**, or the API) |
-| Translation | Translation waiting | Extraction finished; translation is manual |
-| Translation | Translation queued / completed / failed | A translation run you started covered the paper; what was added |
+| Hindi and Marathi | Language pdf uploaded / imported / failed | You added a Hindi or Marathi PDF; how many questions got text and what to check |
+| Hindi and Marathi | Translation waiting / queued / completed / failed | Older papers only: from the paid AI translation, removed in Dec 2026 |
 | Review | Question approved / rejected / edited / added / deleted | One line per question |
 | Review | All questions approved | **Verify All Questions** |
 | Publish | Paper published / Publish refused | Publishing worked, or why it was refused |
@@ -301,9 +246,9 @@ The log is append-only: entries are never edited or removed, and they stay after
 
 | Source | What it contains |
 |--------|------------------|
-| **System** | Every warning and error from the API and the workers (`api`, `worker`, `worker-translation`), and key events such as a translation run starting or ending with what it spent. Ordinary information lines, health checks and cache hits are not kept. |
-| **Papers** | The paper activity log (section 5): uploads, extraction, translation, review, publishing, vectors, deletion. |
-| **AI requests** | Gemini and other AI calls. Only **failed** requests are shown unless you tick **Include successful AI requests** (a translation run makes thousands). |
+| **System** | Every warning and error from the API and the workers (`api`, `worker`, `worker-translation`), and key events. Ordinary information lines, health checks and cache hits are not kept. |
+| **Papers** | The paper activity log (section 5): uploads, extraction, Hindi and Marathi, review, publishing, vectors, deletion. |
+| **AI requests** | History only: calls made by the AI translation, tagging and report summaries, all removed in Dec 2026. Only **failed** requests are shown unless you tick **Include successful AI requests**. |
 
 At the top, the last 24 hours: errors, warnings, paper failures, failed AI requests and AI spend. Click a
 number to filter the list to it.
@@ -313,7 +258,7 @@ Filters, which combine:
 - **Time range**: last hour, 24 hours, 7 days, 30 days, or a custom from–to.
 - **Level**: all, warnings + errors, or errors only.
 - **Source**: System, Papers, AI requests (any combination).
-- **Section**: translation, upload & extraction, review & publish, vectors & similar, payments, login &
+- **Section**: Hindi and Marathi, upload & extraction, review & publish, vectors & similar, payments, login &
   security, emails & notifications, database, API, other.
 - **Service**: which server wrote it (system logs only).
 - **Paper id**, and **search** in messages, loggers and events.
@@ -326,7 +271,7 @@ seen, so a burst of identical errors doesn't bury everything else. System entrie
 
 Examples:
 
-- *Why did translation stop?* Section **Translation**, level **Errors**: the run's end and the Gemini errors.
+- *Why did a Hindi PDF fail?* Source **Papers**, section **Hindi and Marathi**, level **Errors**.
 - *What happened to paper 412?* Paper id **412**, all sources.
 - *Is something failing right now?* Last hour, **Errors**, **Auto-refresh** on.
 
@@ -336,18 +281,16 @@ Examples:
 
 **For each new paper (or batch of papers):**
 
-1. Upload the PDFs. Wait until each shows its questions extracted.
+1. Upload the PDFs (English, and Hindi and Marathi if you have them). Wait until each shows its questions extracted.
 2. Review each paper in **Question & Solution QA**: fix and approve, or reject. Add any missing questions.
 3. **Approve & Publish Package** for each paper.
 4. Once the batch is published: **Similar Questions** → **Build vectors**, then **Build similar lists**.
-5. **Translations**: check the estimate for the new papers, then **Start translation run** with a cap.
-6. Open each paper's row and check the banner says **Ready**.
+5. Open each paper's row and check the banner says **Ready**.
 
 **Once a week:**
 
 - On **Similar Questions**, if either button is enabled, there's a backlog (for example questions edited
   since the last run). Run it.
-- On **Translations**, if texts are left, check the estimate and start a run.
 - Open **Logs**, last 7 days, **Errors**: anything repeating (×N) needs a look.
 
 ---
@@ -366,10 +309,8 @@ Examples:
 | **Build vectors** run failed with a credits/quota/key message | The Gemini account or key has a problem | Fix the account or key, then start again: finished work isn't repeated. |
 | A run says another run is active | Only one run at a time | Wait for it to finish. A run that died is closed after 15 minutes. |
 | Published question shows no similar questions | Vectors or lists not built since it was published | Run steps 6 and 7. |
-| `Translation failed` | Gemini translation error | Saved translations are kept. Start another translation run; it only does what is left. |
-| Translation run **Failed: out of credit** | The Gemini account has no credit | Add credit in Google AI Studio, then start another run. No retries were spent. |
-| Translation run stuck on **Queued** | No translation worker picked it up | Check `worker-translation` is running. After 10 minutes without a sign of life the run closes as interrupted; start another. |
-| Hindi/Marathi students see English | That text isn't translated yet | **Translations** → start a run for that paper. |
+| `Language pdf failed` | The Hindi or Marathi PDF couldn't be matched to the English questions | Read the message, fix the PDF, upload it again. |
+| Hindi/Marathi students see English | That text wasn't added | Upload the paper's Hindi or Marathi PDF, or type the text in review. |
 | Something failed and you don't know where | | **Logs**, **Errors**, last 24 hours. |
 
 ---
@@ -383,10 +324,7 @@ Examples:
 | API | `GET /api/v1/admin/exam-activity` (filters: `exam_id`, `stage`, `status`, `q`, `hide_question_events`, `limit`, `offset`) and `GET /api/v1/admin/exam-activity/exams/{exam_id}` (journey + log). Needs the *Upload & Exam Pipeline* or *Question & Solution QA* admin section. |
 | UI | `apps/frontend/src/components/admin/PaperActivityLog.tsx` (used by `UploadReviewView.tsx`) |
 | Scripts (same runs as the buttons, logged as "Command-line script") | `python -m app.scripts.backfill_question_embeddings` (vectors), `python -m app.scripts.build_similar_lists [--reranker]` (lists) |
-| Translation runs | Table `translation_runs` (migration `087_translation_runs_and_app_logs`; also created on API startup). Service `app/services/translation_backfill_service.py` (tracker, estimate, `TranslationRunner`). Celery task `translation_run_task` (translation queue), else an asyncio task in the API. |
-| Translation API | `GET /api/v1/admin/translations` (tracker), `POST …/estimate`, `POST …/runs` (`exam_ids`, `languages`, `parts`, `budget_inr`; 409 while a run is active), `POST …/runs/{id}/stop`, `GET …/runs`, `GET …/runs/{id}`. Needs the *Translations* admin section. |
-| Translation UI | `apps/frontend/src/components/admin/views/TranslationsView.tsx` |
-| Out of credit / bad key | `GeminiApiTranslationService` raises `TranslationAborted` on HTTP 402 or a billing/invalid-key response and sends nothing more; `should_stop` (Stop button, cap) is checked before each request. |
+| Hindi/Marathi import | `app/services/language_pdf_service.py`, `app/pipeline/language_paper.py`; Celery task `import_language_pdf_task` (extraction queue). The old `translation_runs` table is history only. |
 | Central log | Table `app_logs` (migration 087). Writer: `app/services/app_log_service.py` (handler on the root logger, background thread, repeats folded per minute, 30-day cleanup); installed on API startup and in each Celery worker process. Key events: `log_event(event, message, category=…)`. Off under pytest/SQLite or with `APP_LOGS_ENABLED=false`. `RAILWAY_SERVICE_NAME` names the service. |
 | Logs API / UI | `GET /api/v1/admin/logs` (`sources`, `level`, `category`, `service`, `q`, `exam_id`, `since`, `until`, `before`, `ai_success`, `limit`), `GET /api/v1/admin/logs/summary`. Needs the new *Logs* admin section. UI `apps/frontend/src/components/admin/views/LogsView.tsx`. |
 | Pipeline internals | [INGESTION_PIPELINE_CURRENT.md](INGESTION_PIPELINE_CURRENT.md), [INGESTION_PIPELINE_CHANGES.md](INGESTION_PIPELINE_CHANGES.md), [SIMILAR_QUESTIONS.md](SIMILAR_QUESTIONS.md) |

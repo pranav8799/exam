@@ -18,7 +18,7 @@ from app.db.models.question import Question, QuestionOption
 from app.db.models.analytics import ExamAttempt, ExamQuestionResponse
 from app.db.models.enums import AttemptStatus
 from app.core.security import create_access_token, get_password_hash
-from app.engine.report_ai_synthesizer import ReportAISynthesizer
+from app.engine.report_insights import ReportInsights
 from app.schemas.report_llm_schemas import CognitiveDiagnosticInsight
 from app.services.analytics_service import _readiness_index, _upsc_percentile
 
@@ -212,7 +212,7 @@ def test_readiness_and_percentile_helpers():
 
 
 def _fallback(payload: dict) -> dict:
-    out = ReportAISynthesizer._generate_deterministic_fallback(payload)
+    out = ReportInsights._build(payload)
     CognitiveDiagnosticInsight(**out)  # still schema-valid
     return out
 

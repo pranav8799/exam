@@ -1,7 +1,6 @@
-"""Internal-release ops: 'Report a problem' feedback, the health check, the 500 handler and the LLM daily budget."""
+"""Internal-release ops: 'Report a problem' feedback, the health check and the 500 handler."""
 import io
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient, ASGITransport
@@ -14,15 +13,13 @@ from sqlalchemy.pool import StaticPool
 import app.fastapi_server as server
 from app.fastapi_server import app
 from app.cache import get_cache
-from app.config.settings import settings
 from app.db import session as db_session
 from app.db.session import get_async_session
-from app.db.models.llm_usage import LlmUsageEvent
 from app.db.models.user import User, UserRole
 from app.db.models.roles import Role, Permission, RolePermission
 from app.core.security import create_access_token, get_password_hash
 from app.routers import feedback as feedback_router
-from app.services import llm_budget, ops_alerts
+from app.services import ops_alerts
 from app.storage.local import LocalStorageProvider
 
 test_engine = create_async_engine(
@@ -271,82 +268,3 @@ async def test_500_hides_exception_text_in_production(client, monkeypatch):
     prod = await client.get("/api/v1/__test_boom")
     assert prod.status_code == 500
     assert prod.json() == {"detail": "An internal server error occurred."}
-
-
-# ── LLM daily budget ─────────────────────────────────────────────────────────
-
-@pytest.fixture
-def budget(monkeypatch, alerts):
-    llm_budget._reset_for_tests()
-    monkeypatch.setattr(db_session, "managed_async_session", _test_managed_session)
-    yield
-    llm_budget._reset_for_tests()
-
-
-@pytest.mark.anyio
-async def test_spend_counts_today_ist_only(budget, monkeypatch):
-    async with _test_managed_session() as session:
-        now = datetime.now(timezone.utc)
-        session.add(LlmUsageEvent(feature="attempt_report", model="m", cost_inr=12.5, created_at=now))
-        session.add(LlmUsageEvent(feature="translation", model="m", cost_inr=7.5, created_at=now))
-        session.add(LlmUsageEvent(feature="attempt_report", model="m", cost_inr=500.0, created_at=now - timedelta(days=2)))
-        await session.commit()
-    assert await llm_budget.spent_today_inr() == pytest.approx(20.0, abs=0.01)
-
-
-@pytest.mark.anyio
-async def test_budget_off_by_default(budget, monkeypatch):
-    monkeypatch.setattr(settings, "LLM_DAILY_BUDGET_INR", 0.0)
-
-    async def huge():
-        return 1_000_000.0
-
-    monkeypatch.setattr(llm_budget, "spent_today_inr", huge)
-    assert await llm_budget.report_llm_allowed() is True
-
-
-@pytest.mark.anyio
-async def test_budget_warns_at_80_and_stops_at_100_alerting_once(budget, monkeypatch, alerts):
-    monkeypatch.setattr(settings, "LLM_DAILY_BUDGET_INR", 100.0)
-    spend = {"v": 50.0}
-
-    async def fake_spend():
-        return spend["v"]
-
-    monkeypatch.setattr(llm_budget, "spent_today_inr", fake_spend)
-
-    assert await llm_budget.report_llm_allowed() is True
-    assert alerts == []
-
-    spend["v"] = 85.0
-    assert await llm_budget.report_llm_allowed() is True
-    assert await llm_budget.report_llm_allowed() is True
-    assert [a["title"] for a in alerts] == ["LLM spend past 80% of today's budget"]
-
-    spend["v"] = 100.0
-    assert await llm_budget.report_llm_allowed() is False
-    assert await llm_budget.report_llm_allowed() is False
-    assert [a["title"] for a in alerts][-1] == "LLM daily budget used up"
-    assert len(alerts) == 2
-
-
-@pytest.mark.anyio
-async def test_over_budget_report_uses_rule_based_insight_without_llm(budget, monkeypatch):
-    from app.engine.report_ai_synthesizer import ReportAISynthesizer
-    import app.llm.factory as factory
-
-    monkeypatch.setattr(settings, "LLM_DAILY_BUDGET_INR", 10.0)
-
-    async def over():
-        return 25.0
-
-    monkeypatch.setattr(llm_budget, "spent_today_inr", over)
-
-    def no_llm(*args, **kwargs):
-        raise AssertionError("LLM must not be called when the budget is used up")
-
-    monkeypatch.setattr(factory, "get_vision_llm", no_llm)
-    insight = await ReportAISynthesizer.generate_diagnostic_insight(
-        {"user_id": 1, "name": "A"}, {"exam_id": 1, "attempt_id": 7}, {}
-    )
-    assert isinstance(insight, dict) and insight

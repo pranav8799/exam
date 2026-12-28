@@ -415,7 +415,6 @@ async def upload_language_pdf(
     """
     from app.services import exam_activity_service as activity
     from app.services import language_pdf_service as language_pdfs
-    from app.services.translation_coverage_service import is_translating
     from app.utils.pdf_utils import is_valid_pdf
 
     code = language_pdfs.readable_language(language)
@@ -426,8 +425,6 @@ async def upload_language_pdf(
         raise HTTPException(status_code=404, detail="Paper not found.")
     if not await language_pdfs.question_count(db, exam_id) and not await language_pdfs.english_paper_is_extracting(db, exam_id):
         raise HTTPException(status_code=409, detail="This paper has no English questions yet. Upload the English PDF first.")
-    if await is_translating(db, exam_id):
-        raise HTTPException(status_code=409, detail="An AI translation of this paper is running. Wait for it to end, then upload the PDF.")
 
     temp_dir = Path("./temp_uploads").resolve()
     temp_dir.mkdir(parents=True, exist_ok=True)

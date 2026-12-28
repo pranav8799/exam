@@ -137,8 +137,8 @@ The system is designed following a **Clean / Layered Architecture** with strict 
 |  PIPELINE (LangGraph) |     |  - MatrixOrchestrator (12 models) |     |  Celery App + Beat    |
 |  - DoclingOcrExtractor|     |  - PostSubmissionPipeline (2-ph)  |     |  - process_exam_pdf   |
 |  - RapidOCR Engine    |     |  - CumulativeAnalyticsAggregator  |     |  - sync_exam_s3       |
-|  - RegexQuestionParser|     |  - ReportAISynthesizer (LLM/Rule) |     |  - translation_run    |
-|  - BatchRegistrar     |     |  - FSRSEngine & Decay Modeler     |     |    (admin-started)    |
+|  - RegexQuestionParser|     |  - ReportInsights (rule-based)    |     |  - import_language_pdf|
+|  - BatchRegistrar     |     |  - FSRSEngine & Decay Modeler     |     |    (Hindi/Marathi)    |
 +-----------------------+     +-----------------------------------+     +-----------------------+
         │                                       │                                       │
         ▼                                       ▼                                       ▼
@@ -165,7 +165,7 @@ The system is designed following a **Clean / Layered Architecture** with strict 
 +-----------------------------------------------------------------------------------------------+
 |                                EXTERNAL THIRD-PARTY INTEGRATIONS                              |
 |  - Authentication: Clerk Auth (JWKS cache with threadpool decoding + Svix Webhooks)           |
-|  - AI / LLM Providers: Google Vertex AI / Gemini 2.5 Flash, OpenAI GPT-4                      |
+|  - AI: Gemini embeddings and optional Jina reranker (similar questions only)                  |
 |  - Cloud Object Storage: AWS S3 Bucket (exam-paper-storage) / MinIO S3 API                    |
 |  - Email Dispatch: AWS Simple Email Service (SES) + SMTP (Hostinger / FastMail fallback)     |
 |  - Machine Translation: Google Cloud Translation API v3 (22 Indian Scheduled Languages)      |
@@ -194,10 +194,7 @@ The system is designed following a **Clean / Layered Architecture** with strict 
 | **Object Storage** | AWS S3 / MinIO | AWS S3 API / MinIO `latest` | S3-compatible cloud storage holding original exam PDFs, cropped diagrams, per-question JSON cards, and master solutions. |
 | **OCR & Document Parsing** | Docling / RapidOCR / ONNX | Docling `>= 2.125.0`, ONNXRuntime `>= 1.29.0` | Extracts rich layout, tables, and bounding boxes from image-only rasterized PDFs without requiring embedded font layers. |
 | **PDF Rendering & Images** | PyPDFium2, PyPDF, Pillow, pdf2image | `pypdfium2 >= 5.12.0`, `pillow >= 12.3.0` | Native C-backed PDF rendering, page-to-image rasterization, diagram bounding box cropping, and file validation. |
-| **AI Agent Orchestration** | LangGraph / LangChain-Core | LangGraph `>= 1.2.10`, LangChain-Core `>= 1.5.3` | State-graph orchestrator managing deterministic document extraction, state transitions, and audit checkpoints. |
-| **LLM Inference** | Google Vertex AI / Gemini | `langchain-google-genai >= 4.3.2` | Primary LLM engine using Gemini 2.5 Flash for non-hallucinatory cognitive diagnostic insights and task generation. |
-| **LLM Fallback** | OpenAI GPT-4 | `langchain-openai >= 1.4.1` | Optional secondary provider fallback if Vertex AI credentials or quotas are degraded. |
-| **Translation Engine** | Google Cloud Translate | `google-cloud-translate >= 3.15.0` | Enterprise neural machine translation supporting the 22 official scheduled Indian languages + English. |
+| **AI Agent Orchestration** | LangGraph | LangGraph `>= 1.2.10` | State-graph orchestrator managing deterministic document extraction, state transitions, and audit checkpoints. |
 | **Authentication & Tokens** | PyJWT, Bcrypt, Passlib | `pyjwt >= 2.13.0`, `bcrypt >= 5.0.0` | SHA-256 token hashing, Bcrypt 72-byte password hashing, and HS256 JWT access/refresh token generation. |
 | **Managed Auth & Webhooks** | Clerk / Svix | `svix >= 1.24.0` | Third-party identity provider with RS256 JWKS public key verification and cryptographically signed webhook ingress. |
 | **Email Delivery** | Boto3 SES / FastAPI-Mail | `boto3 >= 1.34.0`, `fastapi-mail >= 1.4.1` | Transactional email dispatch via AWS Simple Email Service (SES) with fallback to SMTP (SSL/TLS port 465). |
@@ -355,14 +352,11 @@ The system is designed following a **Clean / Layered Architecture** with strict 
        │           ├── Updates UserTaxonomyMastery per Subject/Topic/Subtopic
        │           └── Creates ExamAttemptReport with matrices_summary_json
        │
-       └── PHASE 2: AI Mentorship Synthesis (Non-blocking background LLM call)
+       └── PHASE 2: Written summary (rule-based, no AI)
              │
-             ├── ReportAISynthesizer.generate_diagnostic_insight():
-             │     ├── Passes pre-computed mathematical matrices to Gemini 2.5 Flash
-             │     ├── System prompt enforces ZERO mathematical recalculation and ZERO jargon
-             │     │   (e.g. translates IRT theta -> "Knowledge Depth", GTI -> "Guessing Risk")
-             │     ├── Generates 11 dimension insights + EXACTLY 4 actionable study tasks
-             │     └── Fallback: If LLM is offline, synthesizes deterministic expert template
+             ├── ReportInsights.rule_based_insight():
+             │     ├── Words the pre-computed metrics by fixed rules, without jargon
+             │     └── Generates 11 dimension insights + EXACTLY 4 actionable study tasks
              │
              ├── Updates ExamAttemptReport with llm_insight_json and full_report_json
              ├── Sets ExamAttempt.status = EVALUATED
@@ -382,9 +376,6 @@ The platform interacts with multiple cloud services and external third-party API
 |---|---|---|---|---|
 | **Clerk Authentication** | Managed OAuth2 & user identity provider | `pyjwt`, `httpx` (JWKS fetch) | Network timeouts reaching `https://<issuer>/.well-known/jwks.json`, rate limits, invalid public keys. | **JWKS Per-Issuer Memory Cache:** `_jwks_clients` caches `PyJWKClient` instances per issuer with `lifespan=3600s`. JWKS network requests are offloaded to Python's threadpool (`asyncio.to_thread`) to avoid stalling the ASGI event loop. If JWKS verification fails during local dev, unverified claims are parsed and cross-referenced with DB users by `clerk_id` or `email`. |
 | **AWS S3 / MinIO** | Cloud object storage for PDFs, cropped diagrams, master solutions, and JSON cards | `aioboto3 >= 15.5.0`, `boto3 >= 1.34.0` | S3 bucket unreachable, invalid IAM credentials, network latency spikes, permission denied (403). | **Storage Factory & Local Fallback:** `STORAGE_TYPE` switch routes requests between `S3StorageProvider` and `LocalStorageProvider`. `ensure_local_pdf()` downloads files to local cache (`./temp_pdf_cache/`) with file-level concurrency locks (`_download_locks`) preventing redundant concurrent S3 GET requests. Master solutions are cached in Redis so S3 is bypassed during live tests. |
-| **Google Vertex AI / Gemini** | LLM vision extraction and post-submission cognitive report synthesis | `langchain-google-genai >= 4.3.2`, Google ADC | API quota exhaustion (429), Google Cloud downtime, network read timeouts. | **Rate Limiter & Deterministic Fallback:** `InMemoryRateLimiter(VISION_LLM_RATE_LIMIT_RPS=0.5)` throttles requests. For report synthesis, `REPORT_LLM_TIMEOUT_SECONDS=30` and `REPORT_LLM_MAX_RETRIES=2` enforce fast failure. If Gemini fails, `ReportAISynthesizer` falls back to a deterministic rule-based mentorship template, guaranteeing students receive reports immediately. |
-| **OpenAI API** | Secondary / backup LLM provider | `langchain-openai >= 1.4.1` | Account balance exhausted, rate limits, invalid API keys. | Provider abstraction via `app.llm.factory.get_vision_llm()` allows seamless runtime swapping via `LLM_PROVIDER="openai"`. Rate limiters and structured output parsers are shared across providers. |
-| **Google Cloud Translation** | Translates questions, options, and explanations into 22 Indian scheduled languages | `google-cloud-translate >= 3.15.0` | Daily quota exceeded, malformed LaTeX / Markdown rendering, translation API timeouts. | **Text Protection & Batch Processing:** `TextProtectionHandler` uses cryptographic placeholder tokens (e.g. `__CODE_BLOCK_0__`, `__MATH_0__`) to protect formulas and Markdown formatting before calling Google Translate. Batch commits (`bulk_upsert_translations`) use `ON CONFLICT DO UPDATE`. Celery Beat runs midnight reconciliation to retry missing translations. |
 | **AWS Secrets Manager** | Centralized production credential and secret storage | `boto3` (`secretsmanager`) | Service unreachable, AWS credential missing, IAM policy restricted. | **Modular Secret Loaders:** `get_secret_loader(platform)` defaults to `AWSSecretManagerLoader` when `PLATFORM="aws"`. If AWS fails or `PLATFORM="env"`, it seamlessly falls back to `EnvSecretLoader` which parses `.env`, `.env.production`, or OS environment variables. |
 | **AWS SES & Hostinger SMTP** | Transactional emails (password reset, email verification, daily digests) | `boto3` (SES), `fastapi-mail` (SMTP) | SES sandbox restrictions, unverified domain, SMTP connection timeout (port 465 SSL/TLS). | **Dual Provider Architecture:** `AppEmailService` attempts native AWS SES API (`_send_via_aws_ses`) using `boto3`. If AWS SES fails or credentials are absent, it falls back to SMTP server (`smtp.hostinger.com:465`) using `fastapi-mail`. |
 | **Clerk Webhooks** | Real-time user lifecycle sync (`user.created`, `user.updated`, `user.deleted`) | `svix >= 1.24.0` | Replay attacks, unsigned webhooks, out-of-order delivery. | **Svix Cryptographic Verification:** All incoming webhook payloads at `/api/v1/webhooks/clerk` are verified using `CLERK_WEBHOOK_SECRET` via Svix Webhook headers (`svix-id`, `svix-timestamp`, `svix-signature`). |
@@ -438,11 +429,11 @@ To eliminate this latency during live exam attempts and API bursts:
 ### 6.3 Background Processing Dual-Engine Strategy
 
 Background execution uses an adaptive fallback mechanism:
-- **Celery Worker Mode (Distributed):** When active Celery workers are listening on Redis (`has_active_celery_workers() == True`), long-running tasks (`process_exam_pdf_task`, `sync_exam_s3_task`, `translation_run_task`) are dispatched to the Redis queue.
+- **Celery Worker Mode (Distributed):** When active Celery workers are listening on Redis (`has_active_celery_workers() == True`), long-running tasks (`process_exam_pdf_task`, `sync_exam_s3_task`, `import_language_pdf_task`) are dispatched to the Redis queue.
 - **FastAPI BackgroundTasks Mode (Embedded Fallback):** If Celery workers are stopped or Redis is in maintenance mode, the system automatically falls back to FastAPI in-process `BackgroundTasks`. The identical coroutine (`async_process_exam_pdf`, `async_sync_exam_s3`) executes within an async task, ensuring pipeline jobs never drop silently.
 - **Daily Midnight Scheduler:**
   - `daily_scheduler_service.py` runs an internal asyncio background timer loop (`_daily_midnight_scheduler_loop`) started on FastAPI lifespan boot: daily digests, leaderboard snapshots and subscription expiry. It does **not** translate anything (the nightly translation job was removed on 21 Dec 2026).
-- **Translation runs (manual only):** an admin starts a run from Admin → Translations (`POST /admin/translations/runs`). `TranslationRunner` (`translation_backfill_service.py`) records it in `translation_runs` and executes it via `translation_run_task` on the translation queue, or as an asyncio task in the API when no worker is online. One run at a time, heartbeat every 5 s, closed as interrupted after 10 minutes without one.
+- **Hindi and Marathi:** come from the paper's own PDFs (`language_pdf_service.py`, `import_language_pdf_task` on the extraction queue). Paid AI translation was removed on 28 Dec 2026.
 - **Central log:** `app_log_service.install()` (API lifespan and each Celery worker process) adds a root-logger handler that writes warnings, errors and key events to `app_logs` from a background thread. Admin → Logs (`GET /admin/logs`) merges it with `exam_activity_logs` and `llm_usage_events`.
 
 ---
@@ -2023,7 +2014,7 @@ This domain powers the real-time test-taking interface, candidate session state 
 
 This domain represents the computational core of RankEdge. It evaluates candidate test attempts using a suite of 12 advanced psychometric and behavioral matrices. The post-submission pipeline runs in two phases:
 - **Phase 1 (Deterministic Math, <2s):** Computes all 12 mathematical models, raw scores, percentile benchmarks, and persistence to `exam_attempt_reports` and `exam_question_reports`.
-- **Phase 2 (Async AI Synthesis):** Leverages `ReportAISynthesizer` (via Gemini 2.5 Flash / OpenAI) to produce qualitative diagnostic insights, identify behavioral traps, and prescribe exactly 4 prioritized study tasks without recalculating any math.
+- **Phase 2 (written summary):** `ReportInsights` turns the Phase 1 numbers into a summary, advice and exactly 4 study tasks by fixed rules. No AI model is called.
 
 #### Files & Classes:
 - `app/routers/analytics.py`:
@@ -2044,9 +2035,8 @@ This domain represents the computational core of RankEdge. It evaluates candidat
   - `load_exam_solutions_data()`: Loads answer keys, distractor metadata, and taxonomy links (cached in Redis).
 - `app/engine/matrix_orchestrator.py`:
   - `MatrixOrchestrator`: Sequences matrix execution, merges intermediate score dictionaries, and computes normalized aggregate scores.
-- `app/engine/report_ai_synthesizer.py`:
-  - `ReportAISynthesizer`: Ingests Phase 1 mathematical vectors and prompts LLM to generate an 11-point diagnostic analysis and 4 concrete revision tasks. Enforces strict zero-math-recalculation guardrails.
-  - `_generate_deterministic_fallback()`: Rule-based template fallback if LLM provider times out or fails schema validation.
+- `app/engine/report_insights.py`:
+  - `ReportInsights.rule_based_insight()`: 11 dimension insights and 4 study tasks from the Phase 1 metrics, by fixed rules (no AI).
 - `app/engine/report_compiler.py`:
   - `compile_comprehensive_psychometric_report()`: Compiles final combined payload into standardized schema.
 - `app/engine/cumulative_analytics_aggregator.py`:
@@ -3324,58 +3314,26 @@ This domain implements a fault-tolerant multi-tier caching architecture. If Redi
 
 ---
 
-## Domain 23: LLM Provider Abstraction Layer
+## Domain 23: LLM Provider Abstraction Layer (removed)
 
-### 23.1 Module Architecture & File Catalog
-
-This domain encapsulates generative AI model interactions behind vendor-agnostic abstractions, supporting Google Vertex AI / Gemini 2.5 Flash and OpenAI GPT-4o with token rate limiting, fallback retries, and structured JSON output parsing.
-
-- `app/llm/providers/base.py`:
-  - `BaseLLMProvider`: Abstract provider declaring `get_chat_model()`.
-- `app/llm/providers/gemini.py`:
-  - `GeminiProvider`: Google GenAI / Vertex AI integration using `langchain-google-genai` or native client.
-- `app/llm/providers/openai.py`:
-  - `OpenAIProvider`: OpenAI client integration using `langchain-openai`.
-- `app/llm/factory.py`:
-  - `get_vision_llm()`: Factory returning multimodal vision-capable LLM for diagram extraction and review auditing.
-  - `get_rate_limiter()`: Token-bucket rate limiter preventing API quota exhaustion.
-- `app/schemas/report_llm_schemas.py`:
-  - Pydantic models enforcing strict JSON output schemas for post-submission AI synthesis (`DiagnosticAnalysisResult`, `PrescribedStudyTask`).
-
-### 23.2 API Endpoints
-*Internal service layer invoked by pipeline validator and post-submission engine.*
-
-### 23.3 Database Schemas & Persistence
-- LLM outputs are persisted in `exam_attempt_reports` (`diagnostic_insight_json`, `recommendations_json`).
-
-### 23.4 Existing Caching Usage
-- `ep:llm:cache:<prompt_hash>`: Semantic prompt-response cache for identical diagnostic inputs.
-
-### 23.5 Async / Background Processing
-- All LLM calls execute asynchronously in background tasks or Celery workers.
+Removed on 28 Dec 2026 together with its only users: AI report summaries, AI question tagging and AI translation. The one AI model still called is Gemini embeddings for similar questions (`app/services/vector/gemini_embedder.py`), with an optional Jina reranker. Past calls stay readable in `llm_usage_events`.
 
 ---
 
-## Domain 24: Multi-Language Translation (22 Scheduled Indian Languages)
+## Domain 24: Papers in Hindi and Marathi
 
 ### 24.1 Module Architecture & File Catalog
 
-This domain powers RankEdge's multilingual exam experience, translating question stems, options, explanations, and passages across all 22 Eighth Schedule Indian languages (Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Odia, Punjabi, Assamese, Urdu, Sanskrit, etc.).
+Hindi and Marathi text comes from PDFs of the same paper that staff upload; nothing is translated by the platform. Missing text shows in English.
 
 - `app/core/languages.py`:
   - `SUPPORTED_LANGUAGES`: Registry of language codes (ISO 639-1 / 639-2), native display names, and script directions.
   - `validate_language_code()`: Enforces valid language codes.
-- `app/services/translation_service.py`:
-  - `TranslationService`: High-level translation coordinator with translation memory database lookup before calling external APIs.
-- `app/services/google_translation_service.py`:
-  - `GoogleTranslationService`: Batch translation client calling Google Cloud Translation Advanced API with glossary support for technical exam terms.
-- `app/tasks/translation_tasks.py`:
-  - `translation_run_task(run_id)`: Celery task (translation queue) executing one admin-started translation run; `async_translation_run()` is the in-API fallback.
-- `app/services/translation_backfill_service.py`:
-  - `tracker()`, `estimate_for()`, `TranslationRunner`: funnel, remaining work per paper and language, cost estimate, runs with spending cap and Stop.
+- `app/pipeline/language_paper.py`: reads a Hindi or Marathi PDF and checks it against the English questions.
+- `app/services/language_pdf_service.py`: matches by question number and option letter, saves the text and reports what to check.
 
 ### 24.2 API Endpoints
-*Admin translation triggers exposed in Domain 27 (`/api/v1/admin/exams/{id}/translate`).*
+- `POST /api/v1/pipeline/exams/{id}/language-pdf`: upload a Hindi or Marathi PDF.
 
 ### 24.3 Database Schemas & Persistence
 - Persists to: `question_translations`, `option_translations`, `passage_translations`.
@@ -3400,8 +3358,6 @@ This domain provides distributed asynchronous job execution via Celery, backed b
 - `app/tasks/exam_tasks.py`:
   - `process_exam_pdf_task()`: Celery worker for heavy PDF parsing and OCR extraction.
   - `async_process_exam_pdf()`: Asyncio in-process fallback task.
-- `app/tasks/translation_tasks.py`:
-  - `translation_run_task()`: Admin-started translation run (translation queue).
 - `app/tasks/sync_tasks.py`:
   - Background artifact syncing to S3 and CDN invalidations.
 
@@ -3555,7 +3511,7 @@ To ensure that any subsequent code modification or extension adheres strictly to
 - **Location:** `app/engine/post_submission_pipeline.py`
 - **Pattern:** Candidate test evaluation MUST maintain absolute separation between Phase 1 and Phase 2:
   - **Phase 1 (Pure Math):** Computes IRT 3PL ability, GTI, SATOI, FSRS decay, and time-tiered scores deterministically in <2 seconds.
-  - **Phase 2 (AI Mentor Synthesis):** Runs asynchronously. The prompt for `ReportAISynthesizer` strictly forbids recalculating any numerical score. The LLM translates numbers into qualitative mentorship advice and produces exactly 4 prioritized study tasks.
+  - **Phase 2 (written summary):** `ReportInsights` words the Phase 1 numbers by fixed rules and produces exactly 4 prioritized study tasks. It never recalculates a score and calls no AI model.
 
 ### 6. Portable Database Field Types
 - **Location:** `app/db/models/types.py`

@@ -14,25 +14,21 @@ celery_app = Celery(
 
 from celery.schedules import crontab
 
-# Uploads take under two minutes while a paper's Hindi/Marathi translation can take an hour, so
-# each kind of job has its own queue and its own worker: an upload never waits behind a translation.
-# Start one worker per queue, e.g. `celery -A app.tasks.celery_app worker -Q extraction` and
-# `... worker -Q translation,celery`. A worker started without -Q consumes all three queues.
+# Every upload (English paper, Hindi/Marathi PDF) goes to the extraction queue:
+# `celery -A app.tasks.celery_app worker -Q extraction`. A worker started without -Q consumes all queues.
 EXTRACTION_QUEUE = "extraction"
+# Nothing is sent here since the paid translation was removed; it stays declared because a deployed worker
+# is still started with `-Q translation,celery`
 TRANSLATION_QUEUE = "translation"
-# Messages queued before the split sit in Celery's default queue; the translation worker drains it
+# Jobs without a route
 DEFAULT_QUEUE = "celery"
 
 # Time limits per job: the soft limit raises SoftTimeLimitExceeded inside the job so it can mark
 # its pipeline run FAILED; the hard limit kills the process if the job doesn't stop by then. The
-# gap is 10 minutes because asyncio.run() waits up to 5 minutes for a thread still running OCR or
-# a translation batch before it returns.
+# gap is 10 minutes because asyncio.run() waits up to 5 minutes for a thread still running OCR
+# before it returns.
 EXTRACTION_SOFT_TIME_LIMIT_SECONDS = 20 * 60
 EXTRACTION_TIME_LIMIT_SECONDS = 30 * 60
-# A translation run (Admin -> Translations) covers many papers; past this it closes as "stopped" and the
-# admin starts another, which continues with what is still missing. Below the broker visibility timeout.
-TRANSLATION_SOFT_TIME_LIMIT_SECONDS = 100 * 60
-TRANSLATION_TIME_LIMIT_SECONDS = 110 * 60
 DEFAULT_TIME_LIMIT_SECONDS = 60 * 60
 
 # Redis hands a message to a worker again when it isn't acknowledged within this window. Messages
@@ -44,7 +40,6 @@ celery_app.conf.update(
     imports=[
         "app.tasks.exam_tasks",
         "app.tasks.sync_tasks",
-        "app.tasks.translation_tasks",
     ],  # Explicitly import task modules for Celery autodiscovery
     task_serializer="json",
     accept_content=["json"],
@@ -65,7 +60,6 @@ celery_app.conf.update(
         "process_exam_pdf_task": {"queue": EXTRACTION_QUEUE},
         "sync_exam_s3_task": {"queue": EXTRACTION_QUEUE},
         "import_language_pdf_task": {"queue": EXTRACTION_QUEUE},
-        "translation_run_task": {"queue": TRANSLATION_QUEUE},
     },
     task_time_limit=DEFAULT_TIME_LIMIT_SECONDS,
     # Take one job at a time and acknowledge it when it ends: a busy worker no longer holds

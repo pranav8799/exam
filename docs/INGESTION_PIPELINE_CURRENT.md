@@ -17,13 +17,12 @@ with a text layer, Docling + RapidOCR for scanned/image PDFs), **(2)** split the
 blocks with regexes and parse each block into a `QuestionRecord` (stem, options, answer, solution, common
 mistake, reverse-logic box, tags, assets), then write them to the database in batches of 10, **(3)** set
 every question to `PENDING_HUMAN_REVIEW`, **(4)** log completion. Afterwards the run is marked `COMPLETED` or
-`WAITING_FOR_HITL`, and two follow-up jobs are fired: Knowledge Layer enrichment (LLM tagging) and
-vectorization (embeddings + BM25 for similar questions). Translation is **not** started: an admin starts it
-from Admin → Translations (a `Translation waiting` activity entry says so). Nothing becomes visible to students
+`WAITING_FOR_HITL`, and Hindi/Marathi PDFs uploaded with the paper are imported. Nothing that calls an AI
+model starts: an admin builds the vectors for similar questions later. Nothing becomes visible to students
 until a reviewer approves each question and then publishes the whole exam.
 
-There is **no LLM in the extraction itself** — it is deterministic (OCR + regex). LLMs are used only
-afterwards, in enrichment.
+There is **no LLM in the extraction itself** — it is deterministic (OCR + regex). No other step
+of a paper uses one; only the vectors for similar questions come from an AI model (Gemini embeddings).
 
 ---
 
@@ -53,9 +52,7 @@ async_process_exam_pdf                              app/tasks/exam_tasks.py:45
   ├─ LangGraph pipeline.ainvoke(state)               app/pipeline/graph.py
   │     ocr_convert → regex_parse_and_stitch → mcq_validator_and_hitl → export_artifacts
   ├─ PipelineManagementService.on_pipeline_1_completed  → COMPLETED | WAITING_FOR_HITL
-  ├─ activity "Translation waiting" (translation is manual: Admin → Translations starts a translation run)
-  ├─ dispatch_exam_enrichment   → KNOWLEDGE_ENRICHMENT run (LLM concepts/entities/syllabus/difficulty)
-  ├─ dispatch_exam_vectorization → search-index "vectors" run (embeddings + BM25)
+  ├─ import_waiting_pdfs        → Hindi/Marathi PDFs uploaded together with the paper
   └─ finally: clear PDF cache + delete ./temp_pdf_cache/<file>
         ▼
 Human review (admin.review)  → each question approved → status PUBLISHED
@@ -300,9 +297,8 @@ key, explanation indexing, translation — the latter three are names from the o
 ### 8.1 Background follow-ups (fired from `async_process_exam_pdf`, never block extraction)
 | Job | Code | What it does | Run type |
 |---|---|---|---|
-| Translation | Admin → Translations → `TranslationRunner` (`services/translation_backfill_service.py`) → `QuestionTranslationService.translate_exam` per paper, via `translation_run_task` (Celery translation queue) or an asyncio task in the API | **Manual only**: never after extraction, on a schedule or on a student's request. Needs `ENABLE_TRANSLATION_PIPELINE` (default **True**; false blocks starting runs). Always the Gemini Developer API (`GeminiApiTranslationService`, `GEMINI_API_KEY`). Target = `ACTIVE_TRANSLATION_LANGUAGE_CODES`, from `TRANSLATION_LANGUAGES`. A run has a cost estimate, an optional ₹ cap, a Stop button, and stops at once on out-of-credit or bad-key responses. | `QUESTION_TRANSLATION` (per paper) and `translation_runs` (per run) |
-| Knowledge enrichment | `tasks/enrichment_tasks.py` → `knowledge/enrichment_service.py` | LLM (`KNOWLEDGE_AI_MODEL_NAME`, default `gemini-2.5-flash`, 8 questions per call) extracts concepts/entities/relationships into `knowledge_tags_ai`, links them to canonical knowledge nodes, and — only for questions still on the placeholder syllabus rows — fills Subject › Microtheme › Nano Theme and difficulty. Rule-based extraction is the fallback. Cached per question text + prompt version. | `KNOWLEDGE_ENRICHMENT` |
-| Vectorization | `tasks/vector_tasks.py` → `SearchIndexRunner().run("upload", kind="vectors")` | Gemini embeddings + BM25 statistics for the paper. Similar-question **lists** are not rebuilt here; an admin runs that. If another index run is active, only this exam's embeddings are made. | search-index run (Admin → Similar Questions) |
+| Hindi and Marathi | `services/language_pdf_service.py` (`import_language_pdf`), via `import_language_pdf_task` (extraction queue) or in the API | Reads the paper's Hindi or Marathi PDF and matches it to the English questions by number and option letter. No AI. | `LANGUAGE_PDF_HINDI`, `LANGUAGE_PDF_MARATHI` |
+| Vectorization | Admin → Similar Questions → `SearchIndexRunner` | **Manual only.** Gemini embeddings + BM25 statistics, then the similar-question lists. | search-index run |
 
 Each is sent to Celery if a worker is online, else started with `asyncio.create_task` in the current
 process.
@@ -345,10 +341,7 @@ cropped pictures `cropped_assets/…png`. Local scratch: `./temp_uploads`, `./te
 | `CELERY_BROKER_URL` / `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` | Celery queue |
 | `CELERY_TASK_ALWAYS_EAGER` | False (True in tests) | Run Celery tasks inline |
 | `STORAGE_TYPE`, `S3_*` | — | Where PDFs and cropped images go |
-| `ENABLE_TRANSLATION_PIPELINE` | True | Allows admins to start translation runs (Admin → Translations). Nothing translates automatically either way |
-| `TRANSLATION_LANGUAGES` | `en,hi,mr` | Languages content is translated into; `all` = English + 22 Indian languages |
-| `GEMINI_TRANSLATION_MODEL` | `gemini-3.8-flash` | Gemini model used for all translation |
-| `KNOWLEDGE_AI_ENABLED`, `KNOWLEDGE_AI_MODEL_NAME`, `KNOWLEDGE_AI_BATCH_SIZE`, `KNOWLEDGE_LLM_*` | True, gemini-2.5-flash, 8 | Enrichment LLM |
+| `TRANSLATION_LANGUAGES` | `en,hi,mr` | Languages a paper can have; `all` = English + 22 Indian languages (only Hindi and Marathi PDFs can be read) |
 | `PIPELINE_BATCH_SIZE` | 5 | Not used by the current path (graph passes 10) |
 | `MAX_VISION_CONCURRENCY` | 5 | Passed to LangGraph; no effect on the linear graph |
 | `OUTPUT_ARTIFACTS_DIR` | `<root>/output_artifacts` | Directory created per run, nothing written |

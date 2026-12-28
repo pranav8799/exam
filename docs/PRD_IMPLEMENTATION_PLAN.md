@@ -186,6 +186,7 @@ Client decision (17 Oct): English is the default for practice and exam simulatio
   - after a paper's questions are translated (`QuestionTranslationService.translate_exam`, triggered automatically after import);
   - in the nightly translation job, which backfills everything still missing. The first night after deploy translates all existing explanations.
   - *Changed 21 Dec 2026:* the nightly job, the automatic translation after import and on-demand translation were removed. Explanations are translated only by a translation run started from Admin → Translations (see [ADMIN_PAPER_PIPELINE_GUIDE.md](ADMIN_PAPER_PIPELINE_GUIDE.md)).
+  - *Changed 28 Dec 2026:* AI translation was removed. Hindi and Marathi, explanations included, come from the paper's own PDFs.
 - **Safe by design:**
   - only missing rows are added; a reviewer's or admin's translation is never overwritten;
   - a failed translation saves nothing, so English shows and the next run retries;

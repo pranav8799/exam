@@ -117,19 +117,6 @@ class Settings(BaseSettings):
         },
         description="Points per matching signal for GET /questions/{id}/similar (spec order: entity > provision > concept > relationship > Nano Theme > Microtheme).",
     )
-    # Knowledge Layer AI extraction (concepts / entities / relationships from question + solution).
-    # Runs in the background enrichment job, never in the upload request; on failure the rule-based
-    # extraction still applies, so a slow provider should fail fast rather than retry for minutes.
-    KNOWLEDGE_AI_ENABLED: bool = Field(default=True)
-    # Measured 2026-10-07 on 32 tagged questions: 8 per batch with thinking off keeps tags as close to the
-    # previous output as a plain re-run does, at half the cost. 16 per batch dropped ~18% of relationships;
-    # gemini-2.5-flash-lite dropped ~39% of relationships and ~20% of concepts.
-    KNOWLEDGE_AI_BATCH_SIZE: int = Field(default=8, description="Questions per LLM call")
-    KNOWLEDGE_AI_MODEL_NAME: str = Field(default="gemini-2.5-flash", description="Model used for knowledge tagging")
-    KNOWLEDGE_AI_THINKING_BUDGET: int = Field(default=0, description="Thinking tokens per tagging call; 0 = off")
-    KNOWLEDGE_LLM_TIMEOUT_SECONDS: int = Field(default=90)
-    KNOWLEDGE_LLM_MAX_RETRIES: int = Field(default=3)
-    KNOWLEDGE_LLM_RATE_LIMIT_RPS: float = Field(default=1.0)
     # ── 4-Channel Hybrid Similarity Search & Embeddings ──────────────────────
     GEMINI_API_KEY: Optional[str] = Field(default=None)
     GEMINI_EMBEDDING_MODEL: str = Field(default="models/gemini-embedding-001")
@@ -218,52 +205,10 @@ class Settings(BaseSettings):
         default="INFO", description="Lowest level sent to Sentry Logs: DEBUG, INFO, WARNING or ERROR"
     )
 
-    # LLM Settings & Provider Credentials
-    LLM_PROVIDER: str = Field(default="vertexai")  # vertexai, openai, bedrock
-    GCP_PROJECT_ID: Optional[str] = Field(default=None)
-    GCP_LOCATION: str = Field(default="us-central1")
-    GEMINI_MODEL_NAME: str = Field(default="gemini-2.5-flash")
-    LLM_USAGE_TRACKING_ENABLED: bool = Field(
-        default=True, description="Record every LLM request (tokens, cost, feature) in llm_usage_events"
-    )
-    LLM_USD_TO_INR: float = Field(
-        default=95.5,
-        description="INR billed per USD of list price; 95.5 matches the Sept 2026 GCP invoice (taxes included)",
-    )
-    LLM_DAILY_BUDGET_INR: float = Field(
-        default=0.0,
-        description="Daily LLM spend (IST day) after which report insights use the rule-based text; 0 = no limit",
-    )
-    GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = Field(
-        default="gcp-service-account.json"
-    )
-    ENABLE_TRANSLATION_PIPELINE: bool = Field(
-        default=True,
-        description="Master switch for all translation (exam pipeline, on-demand, nightly jobs). Translation always uses the Gemini Developer API (GEMINI_API_KEY).",
-    )
     TRANSLATION_LANGUAGES: str = Field(
         default="en,hi,mr",
-        description="Comma-separated ISO codes content is translated into, e.g. 'en,hi,mr'. 'all' = English + the 22 scheduled Indian languages. English is always included; unknown codes are ignored.",
+        description="Comma-separated ISO codes papers can have besides English, e.g. 'en,hi,mr'. 'all' = English + the 22 scheduled Indian languages. English is always included; unknown codes are ignored.",
     )
-    GEMINI_TRANSLATION_MODEL: str = Field(
-        default="gemini-3.8-flash",
-        description="Gemini Developer API model used for all translation. Flash-Lite is cheaper but made wrong Marathi option translations in testing.",
-    )
-    GEMINI_TRANSLATION_THINKING_LEVEL: Optional[str] = Field(
-        default="low",
-        description="thinkingLevel sent with translation requests ('low' = no hidden reasoning tokens on gemini-3.8-flash). Empty = model default.",
-    )
-    OPENAI_API_KEY: Optional[str] = Field(default=None)
-    OPENAI_MODEL_NAME: str = Field(default="gpt-4.1")
-    VISION_LLM_RATE_LIMIT_RPS: float = Field(default=0.5)
-
-    # Post-submission report synthesis LLM call: distinct budget from bulk PDF/vision ingestion.
-    # This call already has a deterministic fallback, so it should fail fast rather than retry for
-    # minutes - a slow/degraded provider must not block a student waiting on their exam report.
-    REPORT_LLM_TIMEOUT_SECONDS: int = Field(default=30)
-    REPORT_LLM_MAX_RETRIES: int = Field(default=2)
-    REPORT_LLM_RATE_LIMIT_RPS: float = Field(default=2.0)
-    REPORT_LLM_THINKING_BUDGET: int = Field(default=512, description="Max thinking tokens per report narrative call")
 
     # Celery & Broker Settings
     CELERY_BROKER_URL: str = Field(default="redis://localhost:6379/0")

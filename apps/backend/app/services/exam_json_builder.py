@@ -92,8 +92,7 @@ class ExamJsonBuilder:
             for ot in ot_res.all():
                 opt_trans_map.setdefault(ot.option_id, []).append(ot)
 
-        # Missing translations fall back to English: translation is started by an admin
-        # (Admin -> Translations), never while a student opens a paper.
+        # Missing translations fall back to English; Hindi and Marathi come from the paper's own PDFs.
 
         meta_map: Dict[int, QuestionMetadata] = {}
         expl_map: Dict[int, list[QuestionExplanation]] = {}

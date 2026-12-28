@@ -1,4 +1,4 @@
-"""Discord pings for operations events (student feedback, LLM budget).
+"""Discord pings for operations events (student feedback).
 
 Alerting must never break the request that triggered it, so every error here is logged and swallowed.
 """

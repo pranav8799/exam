@@ -4,8 +4,7 @@ Two layouts are supported:
 - Tagged papers: "Q1. [Subject: ...] [Microtheme: ...]" headers, "(A)" options, "Answer: (B)".
 - Question banks: "1. <stem> [MPSC Mains 2017]", "A." options, "Answer B", "Solution.", arrow
   statement lines ("➤ (a) ..."), and chapter headings ("— Economic Planning —") between questions.
-  They carry no syllabus tags; nothing fills those in automatically (the Knowledge Layer AI can be run
-  by hand with `python -m app.scripts.backfill_knowledge_layer`).
+  They carry no syllabus tags; nothing fills those in; an admin sets them in review.
 
 Parses OCR-generated full markdown into structured QuestionRecord objects:
 - Q_HEADER: [Subject: ...] [Topic: ...] [Sub-topic: ...] [Difficulty: ...]

@@ -131,11 +131,10 @@ async def test_job_triggers_require_admin(client, path):
 
 
 @pytest.mark.anyio
-async def test_translation_only_starts_from_the_admin_translations_page(client):
-    # The nightly translation trigger is gone: translation runs start only from Admin -> Translations
+async def test_ai_translation_cannot_be_started(client):
+    # Paid AI translation was removed: Hindi and Marathi come from the paper's own PDFs
     assert (await client.post("/api/v1/study-plan/trigger-midnight-translation", headers=_h("owner"))).status_code in (404, 405)
-    assert (await client.post("/api/v1/admin/translations/runs", json={})).status_code == 401
-    assert (await client.post("/api/v1/admin/translations/runs", json={}, headers=_h("owner"))).status_code == 403
+    assert (await client.post("/api/v1/admin/translations/runs", json={}, headers=_h("owner"))).status_code in (404, 405)
     assert (await client.get("/api/v1/admin/logs", headers=_h("owner"))).status_code == 403
 
 

@@ -171,12 +171,7 @@ def test_report_uses_the_question_marks():
 async def test_all_tests_report_adds_up_real_marks(client, monkeypatch):
     """Runs after the submit test: the student has one UPSC, one MPSC and one no-negative attempt."""
     from app.engine.cumulative_analytics_aggregator import CumulativeAnalyticsAggregator
-    from app.engine.report_ai_synthesizer import ReportAISynthesizer
 
-    async def no_llm(**kwargs):
-        return ReportAISynthesizer.rule_based_insight(**kwargs)
-
-    monkeypatch.setattr(ReportAISynthesizer, "generate_diagnostic_insight", staticmethod(no_llm))
     async with AsyncSession(test_engine, expire_on_commit=False) as s:
         report = await CumulativeAnalyticsAggregator.compute_user_cumulative_report(s, _state["user"], force_recompute=True)
     bench = report["part_2_exam_macro_scorecard"]["upsc_prelims_benchmark"]

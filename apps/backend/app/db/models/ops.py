@@ -1,6 +1,6 @@
-"""Operations tables: translation runs (Admin -> Translations) and the central log (Admin -> Logs).
+"""Operations tables: past translation runs and the central log (Admin -> Logs).
 
-translation_runs: one row per translation run an admin starts, like search_index_runs for vectors: what it
+translation_runs: history only, the paid AI translation was removed. One row per run an admin started, like search_index_runs for vectors: what it
 covered (options), what it was expected to cost (estimate), how far it got (progress), how it ended
 (summary / error), and the Stop button (stop_requested).
 

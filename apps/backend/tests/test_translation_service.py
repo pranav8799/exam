@@ -1,6 +1,5 @@
 import unittest
-from unittest.mock import MagicMock
-from sqlmodel import SQLModel, select
+from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -9,9 +8,6 @@ from app.core.languages import (
     normalize_language,
     get_all_supported_languages,
     get_22_indian_languages,
-)
-from app.services.text_protection import (
-    TextProtectionHandler,
 )
 from app.db.models import (
     Exam,
@@ -25,14 +21,13 @@ from app.db.models import (
     User,
     UserRole,
 )
-from app.services.translation_service import QuestionTranslationService
 from app.services.exam_json_builder import ExamJsonBuilder
 from httpx import AsyncClient, ASGITransport
 from app.fastapi_server import app
 from app.db.session import get_async_session
 
 
-class TestLanguageCoreAndProtection(unittest.TestCase):
+class TestLanguageCore(unittest.TestCase):
     def test_all_22_indian_languages_present(self):
         self.assertEqual(len(get_22_indian_languages()), 22)
         supported = get_all_supported_languages()
@@ -113,56 +108,8 @@ class TestLanguageCoreAndProtection(unittest.TestCase):
         self.assertEqual(normalize_language(""), ("en", "ENGLISH"))
         self.assertEqual(normalize_language(None), ("en", "ENGLISH"))
 
-    def test_text_protection_handler_markdown_image(self):
-        handler = TextProtectionHandler()
-        text = "Consider the following diagram: ![Monsoon Cycle](https://storage.googleapis.com/exam-bucket/monsoon.png) Which wind pattern is depicted?"
-        masked, placeholders = handler.protect_blocks(text)
-        self.assertIn("___EXAM_BLOCK_", masked)
-        self.assertNotIn("![Monsoon Cycle]", masked)
 
-        # Restore
-        restored = handler.restore_blocks(masked, placeholders)
-        self.assertEqual(restored, text)
-
-    def test_text_protection_handler_html_image(self):
-        handler = TextProtectionHandler()
-        text = 'Look at the map below: <img src="https://example.com/map.svg" alt="Plate Tectonics" width="300" /> What boundary is shown?'
-        masked, placeholders = handler.protect_blocks(text)
-        self.assertIn("___EXAM_BLOCK_", masked)
-        self.assertNotIn("<img", masked)
-
-        restored = handler.restore_blocks(masked, placeholders)
-        self.assertEqual(restored, text)
-
-    def test_text_protection_handler_latex_math(self):
-        handler = TextProtectionHandler()
-        text = "Calculate the acceleration when $$F = m \\cdot a$$ where $m = 5\\text{ kg}$ and $F = 20\\text{ N}$."
-        masked, placeholders = handler.protect_blocks(text)
-        self.assertNotIn("$$F = m \\cdot a$$", masked)
-        self.assertNotIn("$m = 5\\text{ kg}$", masked)
-
-        restored = handler.restore_blocks(masked, placeholders)
-        self.assertEqual(restored, text)
-
-    def test_text_protection_handler_markdown_table(self):
-        handler = TextProtectionHandler()
-        text = (
-            "Match the following pairs:\n\n"
-            "| River | Origin |\n"
-            "|---|---|\n"
-            "| Ganga | Gangotri |\n"
-            "| Yamuna | Yamunotri |\n\n"
-            "Which of the pairs given above is/are correctly matched?"
-        )
-        masked, placeholders = handler.protect_blocks(text)
-        self.assertIn("___EXAM_BLOCK_", masked)
-        self.assertNotIn("| River | Origin |", masked)
-
-        restored = handler.restore_blocks(masked, placeholders)
-        self.assertEqual(restored, text)
-
-
-class TestTranslationServiceAsync(unittest.IsolatedAsyncioTestCase):
+class TestLanguageServing(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
         async with self.engine.begin() as conn:
@@ -205,145 +152,6 @@ class TestTranslationServiceAsync(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(user_default.preferred_language, "en")
             self.assertEqual(user_hindi.preferred_language, "hi")
-
-    async def test_question_translation_service_translate_exam(self):
-        async with self.session_factory() as session:
-            # 1. Setup Exam, Passage, Question, Options with English base translations
-            exam = Exam(
-                code="test-upsc-prelims-2023",
-                name="UPSC Prelims 2023 Test",
-                source_year=2023,
-                stage="prelims",
-            )
-            session.add(exam)
-            await session.commit()
-            await session.refresh(exam)
-
-            passage = Passage(
-                exam_id=exam.id,
-                section_code="DEFAULT",
-            )
-            session.add(passage)
-            await session.commit()
-            await session.refresh(passage)
-
-            pass_en = PassageTranslation(
-                passage_id=passage.id,
-                language=LanguageCode.ENGLISH,
-                passage_text="Climate change is one of the greatest global challenges of our time.",
-            )
-            session.add(pass_en)
-
-            question = Question(
-                exam_id=exam.id,
-                question_number_in_paper=1,
-                passage_id=passage.id,
-            )
-            session.add(question)
-            await session.commit()
-            await session.refresh(question)
-
-            passage.question_ids_json = [question.id]
-            session.add(passage)
-
-            q_en = QuestionTranslation(
-                question_id=question.id,
-                language=LanguageCode.ENGLISH,
-                question_text="What is the primary driver of anthropogenic climate change?",
-            )
-            session.add(q_en)
-
-            opt1 = QuestionOption(
-                question_id=question.id,
-                option_label="A",
-                display_order=1,
-                is_correct=True,
-            )
-            opt2 = QuestionOption(
-                question_id=question.id,
-                option_label="B",
-                display_order=2,
-                is_correct=False,
-            )
-            session.add(opt1)
-            session.add(opt2)
-            await session.commit()
-            await session.refresh(opt1)
-            await session.refresh(opt2)
-
-            o1_en = OptionTranslation(
-                option_id=opt1.id,
-                language=LanguageCode.ENGLISH,
-                option_text="Greenhouse gas emissions from fossil fuels",
-            )
-            o2_en = OptionTranslation(
-                option_id=opt2.id,
-                language=LanguageCode.ENGLISH,
-                option_text="Solar flares",
-            )
-            session.add(o1_en)
-            session.add(o2_en)
-            await session.commit()
-
-            # 2. Create mock translation client returning translated text
-            mock_gt_service = MagicMock()
-
-            async def mock_batch_translate(texts, target_language, source_language="en"):
-                return [f"[{target_language}] {t}" for t in texts]
-
-            mock_gt_service.translate_batch = mock_batch_translate
-            mock_gt_service.batch_translate_texts = mock_batch_translate
-
-            service = QuestionTranslationService(session, translation_service=mock_gt_service)
-
-            # Hindi and Marathi (active); Tamil is not an active language, so it is skipped
-            target_langs = [
-                LanguageCode.HINDI,
-                LanguageCode.MARATHI,
-                LanguageCode.TAMIL,
-            ]
-            result = await service.translate_exam(exam.id, target_languages=target_langs)
-            self.assertTrue(result["success"])
-            self.assertEqual(result["translations_added"], 8)  # (1 question + 2 options + 1 passage) * 2 langs
-
-            # 3. Verify translations in DB
-            q_trans = (
-                await session.exec(
-                    select(QuestionTranslation).where(
-                        QuestionTranslation.question_id == question.id
-                    )
-                )
-            ).all()
-            # 1 English original + 2 Indian language translations = 3
-            self.assertEqual(len(q_trans), 3)
-            trans_langs = {t.language for t in q_trans}
-            self.assertIn(LanguageCode.HINDI, trans_langs)
-            self.assertIn(LanguageCode.MARATHI, trans_langs)
-            self.assertNotIn(LanguageCode.TAMIL, trans_langs)
-            self.assertIn(LanguageCode.ENGLISH, trans_langs)
-
-            opt_trans = (
-                await session.exec(
-                    select(OptionTranslation).where(
-                        OptionTranslation.option_id == opt1.id
-                    )
-                )
-            ).all()
-            self.assertEqual(len(opt_trans), 3)
-
-            pas_trans = (
-                await session.exec(
-                    select(PassageTranslation).where(
-                        PassageTranslation.passage_id == passage.id
-                    )
-                )
-            ).all()
-            self.assertEqual(len(pas_trans), 3)
-
-            # 4. Test Idempotency: Running translation again should skip already translated items
-            idempotent_res = await service.translate_exam(exam.id, target_languages=target_langs)
-            self.assertTrue(idempotent_res["success"])
-            self.assertEqual(idempotent_res["translations_added"], 0)
 
     async def test_exam_json_builder_serving_with_target_language(self):
         async with self.session_factory() as session:

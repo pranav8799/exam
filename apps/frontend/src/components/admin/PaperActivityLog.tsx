@@ -32,7 +32,7 @@ import type {
 export const STAGE_LABEL: Record<ActivityStage, string> = {
   upload: 'Upload',
   extraction: 'Extraction',
-  translation: 'Translation',
+  translation: 'Hindi and Marathi',
   review: 'Review',
   publish: 'Publish',
   vectors: 'Vectors',
@@ -345,7 +345,7 @@ export function ActivityLogModal({ onClose, isMobile = false }: { onClose: () =>
               <History size={18} /> Paper activity log
             </h2>
             <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
-              Everything done to every paper (upload, extraction, translation, review, publish, vectors, similar questions, deletion), newest first.
+              Everything done to every paper (upload, extraction, Hindi and Marathi, review, publish, vectors, similar questions, deletion), newest first.
             </p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4, alignSelf: 'flex-start' }}>
