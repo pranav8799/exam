@@ -13,6 +13,7 @@ Each language has one pipeline run per paper (LANGUAGE_PDF_HINDI, LANGUAGE_PDF_M
     FAILED    ...                         error_log says why, in words for the admin
 """
 import asyncio
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -33,7 +34,13 @@ from app.db.models import (
 from app.db.models.exam_activity import ExamActivityLog
 from app.db.models.explanation import QuestionExplanation
 from app.db.models.pipeline_run import PipelineRun
-from app.pipeline.language_paper import EnglishQuestion, LanguagePaperError, check_against_english, read_language_paper
+from app.pipeline.language_paper import (
+    EnglishQuestion,
+    LanguagePaperError,
+    check_against_english,
+    read_language_paper,
+    table_rows,
+)
 from app.pipeline.patterns import extract_option_analysis_from_text
 from app.pipeline.regex_question_parser import QuestionRecord
 from app.pipeline.rich_format import correct_option_markdown, strip_markdown
@@ -328,6 +335,73 @@ async def save_language_records(session: AsyncSession, exam_id: int, code: str,
         "saved_explanations": saved["explanations"],
         "issues": [{"question": n, **issue} for n in sorted(issues) for issue in issues[n]],
     }
+
+
+def _words(text: Optional[str]) -> str:
+    """The text without its layout: spaces, bold marks, bullets and table lines."""
+    return re.sub(r"[\s|*\\-]+", "", text or "")
+
+
+async def repair_tables(exam_id: int, code: str, apply: bool = False, session_factory=None) -> Dict[str, List[int]]:
+    """Puts back the tables of a paper imported before the reader kept them, from its stored PDF.
+
+    A question is rewritten only when its saved words are exactly the PDF's, so an admin's corrections
+    stay. Returns question numbers: {"repaired": [...], "different_words": [...]}; without `apply`
+    nothing is saved.
+    """
+    from app.db.session import managed_async_session
+    from app.utils.pdf_utils import clear_pdf_cache, ensure_local_pdf
+
+    factory = session_factory or managed_async_session
+    info = get_language_info(code)
+    language = LanguageCode[info.enum_name]
+    async with factory() as session:
+        key = storage_key(await session.get(Exam, exam_id), code)
+    clear_pdf_cache(key)
+    local_pdf = await ensure_local_pdf(key)
+    paper = await asyncio.get_running_loop().run_in_executor(None, read_language_paper, str(local_pdf), info.name)
+    clear_pdf_cache(key)
+
+    with_tables = {}
+    for rec in paper.records:
+        if table_rows(rec.stem) or table_rows(rec.solution_text):
+            with_tables.setdefault(rec.question_number, rec)
+    result: Dict[str, List[int]] = {"repaired": [], "different_words": []}
+    if not with_tables:
+        return result
+
+    async with factory() as session:
+        ids = {qid: number for qid, number in (await session.exec(
+            select(Question.id, Question.question_number_in_paper).where(
+                Question.exam_id == exam_id, col(Question.question_number_in_paper).in_(list(with_tables)))
+        )).all()}
+        stems = (await session.exec(select(QuestionTranslation).where(
+            col(QuestionTranslation.question_id).in_(list(ids)), QuestionTranslation.language == language))).all()
+        explanations = (await session.exec(select(QuestionExplanation).where(
+            col(QuestionExplanation.question_id).in_(list(ids)), QuestionExplanation.language == language))).all()
+        changed, different = set(), set()
+        for rows, column, source in ((stems, "question_text", "stem"), (explanations, "detailed_solution", "solution_text")):
+            for row in rows:
+                text, saved = getattr(with_tables[ids[row.question_id]], source), getattr(row, column)
+                if not table_rows(text) or not saved or table_rows(saved):
+                    continue
+                if _words(text) != _words(saved):
+                    different.add(row.question_id)
+                    continue
+                changed.add(row.question_id)
+                if apply:
+                    setattr(row, column, text)
+                    session.add(row)
+        if apply and changed:
+            await session.commit()
+            await _forget_cached_text(exam_id, sorted(changed), language)
+    result["repaired"] = sorted(ids[q] for q in changed)
+    result["different_words"] = sorted(ids[q] for q in different)
+    if apply and changed:
+        message = f"{info.name}: tables put back in {len(changed)} question(s): {', '.join(map(str, result['repaired']))}."
+        await activity.record("LANGUAGE_TABLES_REPAIRED", stage="translation", status=activity.SUCCESS, message=message,
+                              exam_id=exam_id, details={"language": code, **result}, session_factory=session_factory)
+    return result
 
 
 async def _forget_cached_text(exam_id: int, question_ids: List[int], language: LanguageCode) -> None:

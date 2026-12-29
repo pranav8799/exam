@@ -32,6 +32,7 @@ _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 _BOLD_FONT = re.compile(r"bold|black|heavy", re.IGNORECASE)
 # A space inside Devanagari text is real when this share of the font size is left empty before the next letter
 _REAL_GAP = 0.10
+_QUESTION_START = re.compile(r"^(?:Q\s*\.?|प्रश्न|प्र\.?)\s*[0-9०-९]{1,3}\s*[.:)\-–]")
 
 
 @dataclass
@@ -42,6 +43,7 @@ class RichLine:
     y: float  # baseline, PDF points from the page bottom
     size: float
     bullet: bool = False
+    table: bool = False  # a whole row of a drawn table, already written as markdown ("| a | b |")
 
     @property
     def x0(self) -> float:
@@ -171,10 +173,82 @@ def _small_dots(page) -> List[Tuple[float, float]]:
     return dots
 
 
-def _build_lines(raw_lines: List[List[_Char]], dots: List[Tuple[float, float]]) -> List[RichLine]:
+def _has_ruling(page) -> bool:
+    """Whether anything as wide as a table border is drawn: finding tables is slow, most pages have none."""
+    return any(o.type == 2 and (b := o.get_bounds())[2] - b[0] > 40 for o in page.get_objects(max_depth=3))
+
+
+def _table_grids(plumber_page) -> List[Tuple[Tuple[float, ...], List[List[Any]]]]:
+    """(box, rows of cell boxes) of each drawn grid, measured from the page top like pdfplumber does."""
+    grids = []
+    for table in plumber_page.find_tables():
+        rows = [row.cells for row in table.rows]
+        # A bordered box (callout, question header) is a 1-column "table"; only real grids count
+        if len(rows) >= 2 and max(len(r) for r in rows) >= 2:
+            grids.append((table.bbox, rows))
+    return grids
+
+
+def _take_tables(raw_lines: List[List[_Char]], grids, height: float) -> List[Any]:
+    """`raw_lines` with the lines inside each grid replaced by the grid's rows, as table RichLines."""
+    from app.pipeline.docling_ocr_extractor import rows_to_markdown
+
+    def inside(c: _Char, box) -> bool:
+        return box[0] - 1 <= c.x <= box[2] + 1 and box[1] <= height - c.y <= box[3]
+
+    items: List[Any] = list(raw_lines)
+    for box, rows in grids:
+        texts = [[""] * len(row) for row in rows]
+        outside: List[Any] = []
+        first: Optional[int] = None
+        letters: List[_Char] = []
+        lost = False
+        for item in items:
+            if isinstance(item, RichLine) or not any(inside(c, box) for c in item if not c.generated):
+                outside.append(item)
+                continue
+            rest: List[_Char] = []
+            touched = set()
+            for c in item:
+                if not inside(c, box):
+                    rest.append(c)
+                    continue
+                spot = next(((i, j) for i, row in enumerate(rows) for j, cell in enumerate(row) if cell
+                             and cell[1] <= height - c.y < cell[3] and cell[0] - 1 <= c.x < cell[2] - 1), None)
+                if spot is None:
+                    lost = lost or not c.text.isspace()
+                    continue
+                if spot not in touched:  # the cell's next line of text
+                    touched.add(spot)
+                    texts[spot[0]][spot[1]] += " "
+                texts[spot[0]][spot[1]] += c.text
+                letters.append(c)
+            if first is None:
+                first = len(outside)
+            if any(not c.text.isspace() for c in rest):
+                outside.append(rest)
+        # Never at the price of text: a letter without a cell, or a question starting inside, keeps the lines
+        if first is None or lost or any(_QUESTION_START.match(t.strip()) for row in texts for t in row):
+            continue
+        markdown = rows_to_markdown(texts)
+        table_rows = markdown.split("\n") if markdown else []
+        if len(table_rows) < 3 or table_rows[0].count("|") < 3:  # a header, the rule below it and a row
+            continue
+        size = statistics.median(c.size for c in letters) or 1.0
+        items = outside[:first] + [
+            RichLine(row, [False] * len(row), [box[0]] * len(row), height - box[1] - i, size, table=True)
+            for i, row in enumerate(table_rows)
+        ] + outside[first:]
+    return items
+
+
+def _build_lines(raw_lines: List[Any], dots: List[Tuple[float, float]]) -> List[RichLine]:
     lines: List[RichLine] = []
     lone_bullets: List[Tuple[float, float]] = []
     for chars in raw_lines:
+        if isinstance(chars, RichLine):
+            lines.append(chars)
+            continue
         while chars and chars[0].text.isspace():
             chars = chars[1:]
         while chars and chars[-1].text.isspace():
@@ -197,11 +271,11 @@ def _build_lines(raw_lines: List[List[_Char]], dots: List[Tuple[float, float]]) 
     # Bullets kept apart from their line: characters on the same baseline, or dots drawn beside it
     marks = [(x, y) for x, y in lone_bullets]
     for x, y in marks:
-        same_row = [l for l in lines if abs(l.y - y) < 0.35 * l.size and l.x0 > x]
+        same_row = [l for l in lines if not l.table and abs(l.y - y) < 0.35 * l.size and l.x0 > x]
         if same_row:
             min(same_row, key=lambda l: l.x0).bullet = True
     for x, centre in dots:
-        beside = [l for l in lines if 0 < l.x0 - x < 3 * l.size and -0.1 * l.size < centre - l.y < 0.8 * l.size]
+        beside = [l for l in lines if not l.table and 0 < l.x0 - x < 3 * l.size and -0.1 * l.size < centre - l.y < 0.8 * l.size]
         if beside:
             min(beside, key=lambda l: abs(centre - l.y - 0.3 * l.size)).bullet = True
     return lines
@@ -224,8 +298,12 @@ def _compose(line: List[_Char]) -> List[_Char]:
     return out
 
 
-def read_rich_pages(pdf_path: str) -> List[RichPage]:
-    """Every text line of the PDF with its bold letters and bullets, in reading order."""
+def read_rich_pages(pdf_path: str, tables: bool = False) -> List[RichPage]:
+    """Every text line of the PDF with its bold letters and bullets, in reading order.
+
+    With `tables`, drawn grids become markdown table rows instead of loose lines, as the English
+    extractor writes them (`extract_digital_layout`).
+    """
     import pypdfium2 as pdfium
 
     with open(pdf_path, "rb") as fh:
@@ -239,6 +317,12 @@ def read_rich_pages(pdf_path: str) -> List[RichPage]:
             page = pdf[index]
             textpage = page.get_textpage()
             raw_lines = _page_chars(textpage)
+            grids = []
+            if tables and _has_ruling(page):
+                if plumber is None:
+                    import pdfplumber
+                    plumber = pdfplumber.open(io.BytesIO(data))
+                grids = _table_grids(plumber.pages[index])
             if decoder:
                 raw_lines = [_decode_line(line, decoder) for line in raw_lines]
             elif any(_DEVANAGARI.match(c.text) for line in raw_lines for c in line):
@@ -250,10 +334,13 @@ def read_rich_pages(pdf_path: str) -> List[RichPage]:
                 glyphs = [(c["matrix"][4], c["matrix"][4] + c["adv"] * c["matrix"][0],
                            source.height - c["bottom"], source.height - c["top"])
                           for c in source.chars if c["text"] != " "]
-                source.close()
                 raw_lines = [_drop_repeated_clusters(_drop_false_spaces(line, glyphs)) for line in raw_lines]
-            pages.append(RichPage(index + 1, page.get_height(),
-                                  _build_lines([_compose(l) for l in raw_lines], _small_dots(page))))
+            raw_lines = [_compose(l) for l in raw_lines]
+            if grids:
+                raw_lines = _take_tables(raw_lines, grids, page.get_height())
+            if plumber is not None:
+                plumber.pages[index].close()
+            pages.append(RichPage(index + 1, page.get_height(), _build_lines(raw_lines, _small_dots(page))))
             textpage.close()
             page.close()
     finally:
