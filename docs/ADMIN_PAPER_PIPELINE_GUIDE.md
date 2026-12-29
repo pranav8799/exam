@@ -111,6 +111,8 @@ added shows in English.
   by themselves. Or add them later from the paper's page in **Question & Solution QA**.
 - Each PDF is matched to the English questions by question number and option letter, and checked against
   them. The paper's page shows how many questions got their text and lists the ones **to check**.
+- Tables drawn with lines (match the list) stay tables, as in English. If one is lost, the question is listed
+  **to check**.
 - **Replace PDF** reads a corrected PDF and overwrites the language's text.
 
 **Logged:** `Language pdf uploaded`, then `Language pdf imported` (how many questions, what to check) or
@@ -311,6 +313,7 @@ Examples:
 | Published question shows no similar questions | Vectors or lists not built since it was published | Run steps 6 and 7. |
 | `Language pdf failed` | The Hindi or Marathi PDF couldn't be matched to the English questions | Read the message, fix the PDF, upload it again. |
 | Hindi/Marathi students see English | That text wasn't added | Upload the paper's Hindi or Marathi PDF, or type the text in review. |
+| A table shows as plain lines in Hindi or Marathi | The paper was imported before 29 Dec 2026, or the PDF's table has no lines | A developer runs the table repair (section 9); it keeps corrections made in review. Or upload the PDF again, which overwrites them. |
 | Something failed and you don't know where | | **Logs**, **Errors**, last 24 hours. |
 
 ---
@@ -325,6 +328,7 @@ Examples:
 | UI | `apps/frontend/src/components/admin/PaperActivityLog.tsx` (used by `UploadReviewView.tsx`) |
 | Scripts (same runs as the buttons, logged as "Command-line script") | `python -m app.scripts.backfill_question_embeddings` (vectors), `python -m app.scripts.build_similar_lists [--reranker]` (lists) |
 | Hindi/Marathi import | `app/services/language_pdf_service.py`, `app/pipeline/language_paper.py`; Celery task `import_language_pdf_task` (extraction queue). The old `translation_runs` table is history only. |
+| Hindi/Marathi table repair | `python -m app.scripts.repair_language_tables` shows which questions would change; add `--apply` to save, `--exam-id N` for one paper. Rewrites a question only when it differs from its PDF in layout alone. |
 | Central log | Table `app_logs` (migration 087). Writer: `app/services/app_log_service.py` (handler on the root logger, background thread, repeats folded per minute, 30-day cleanup); installed on API startup and in each Celery worker process. Key events: `log_event(event, message, category=…)`. Off under pytest/SQLite or with `APP_LOGS_ENABLED=false`. `RAILWAY_SERVICE_NAME` names the service. |
 | Logs API / UI | `GET /api/v1/admin/logs` (`sources`, `level`, `category`, `service`, `q`, `exam_id`, `since`, `until`, `before`, `ai_success`, `limit`), `GET /api/v1/admin/logs/summary`. Needs the new *Logs* admin section. UI `apps/frontend/src/components/admin/views/LogsView.tsx`. |
 | Pipeline internals | [INGESTION_PIPELINE_CURRENT.md](INGESTION_PIPELINE_CURRENT.md), [INGESTION_PIPELINE_CHANGES.md](INGESTION_PIPELINE_CHANGES.md), [SIMILAR_QUESTIONS.md](SIMILAR_QUESTIONS.md) |

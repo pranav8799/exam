@@ -54,7 +54,7 @@ def _pages(*questions):
 @pytest.fixture
 def pdf(monkeypatch):
     def use(*questions):
-        monkeypatch.setattr(language_paper, "read_rich_pages", lambda path: _pages(*questions))
+        monkeypatch.setattr(language_paper, "read_rich_pages", lambda path, tables=False: _pages(*questions))
     return use
 
 

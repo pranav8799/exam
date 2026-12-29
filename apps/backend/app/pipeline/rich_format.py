@@ -81,7 +81,7 @@ def _all_bold(line: RichLine) -> bool:
 
 class _Paragraph:
     def __init__(self, line: RichLine, bullet: bool):
-        self.bullet, self.x0, self.all_bold = bullet, line.x0, _all_bold(line)
+        self.bullet, self.x0, self.all_bold, self.table = bullet, line.x0, _all_bold(line), line.table
         self.text, self.bold = "", []
         self.add(line)
 
@@ -98,6 +98,13 @@ def format_lines(lines: List[RichLine]) -> str:
     paragraphs: List[_Paragraph] = []
     previous: Optional[RichLine] = None
     for line in lines:
+        if line.table:
+            if paragraphs and paragraphs[-1].table:
+                paragraphs[-1].text += "\n" + line.text
+            else:
+                paragraphs.append(_Paragraph(line, False))
+            previous = line
+            continue
         bullet = line.bullet
         dash = _DASH_BULLET.match(line.text)
         if dash and not bullet:
@@ -105,7 +112,7 @@ def format_lines(lines: List[RichLine]) -> str:
             line = RichLine(line.text[cut:], line.bold[cut:], line.xs[cut:], line.y, line.size, True)
             bullet = True
         current = paragraphs[-1] if paragraphs else None
-        starts = current is None or bullet
+        starts = current is None or bullet or current.table
         if not starts:
             gap = previous.y - line.y if previous.y > line.y else 0  # a new page starts higher up
             starts = (
@@ -125,7 +132,7 @@ def format_lines(lines: List[RichLine]) -> str:
     for i, p in enumerate(paragraphs):
         if i:
             out += "\n" if p.bullet and paragraphs[i - 1].bullet else "\n\n"
-        out += ("- " if p.bullet else "") + bold_markdown(p.text, p.bold)
+        out += p.text if p.table else ("- " if p.bullet else "") + bold_markdown(p.text, p.bold)
     return out
 
 

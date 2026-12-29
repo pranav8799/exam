@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from app.config.logger import setup_logger
+from app.pipeline.patterns import TABLE_ROW_PATTERN
 from app.pipeline.regex_question_parser import QuestionRecord, parse_question_block, split_into_question_blocks
 from app.pipeline.rich_format import apply_pdf_formatting, drop_running_lines, strip_markdown
 from app.pipeline.rich_pdf_text import RichLine, RichPage, has_devanagari, read_rich_pages
@@ -97,8 +98,21 @@ def _latin_option_letters(lines: List[RichLine]) -> None:
         return
 
 
+def _columns(row: str) -> int:
+    return len(re.findall(r"(?<!\\)\|", row)) - 1
+
+
+def table_rows(text: str) -> int:
+    return sum(1 for line in (text or "").split("\n") if TABLE_ROW_PATTERN.match(line))
+
+
 def _prepare_pages(pages: List[RichPage]) -> List[RichPage]:
     prepared = [RichPage(p.number, p.height, [_english_labels(l) for l in p.lines]) for p in drop_running_lines(pages)]
+    # A table that runs over a page break: its second half has no header of its own
+    for before, page in zip(prepared, prepared[1:]):
+        if (before.lines and before.lines[-1].table and len(page.lines) > 1 and page.lines[0].table
+                and _columns(before.lines[-1].text) == _columns(page.lines[0].text)):
+            del page.lines[1]
     # Option letters are settled per question, which may run over a page break
     flat = [(page, i) for page in prepared for i in range(len(page.lines))]
     starts = [n for n, (page, i) in enumerate(flat) if re.match(r"^Q\s*\d+\s*[.:\-]", page.lines[i].text)]
@@ -131,7 +145,7 @@ def _without_header_tags(block: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def read_language_paper(pdf_path: str, language_name: str) -> LanguagePaper:
-    pages = read_rich_pages(pdf_path)
+    pages = read_rich_pages(pdf_path, tables=True)
     text = "\n".join(l.text for p in pages for l in p.lines)
     if len(text.strip()) < 200:
         raise LanguagePaperError(
@@ -226,6 +240,12 @@ def check_against_english(records: List[QuestionRecord], english: Dict[int, Engl
         ]:
             if mine and theirs and _numbers(mine) != _numbers(theirs):
                 add(n, "check", f"Numbers in the {name} differ from the English.")
+        for name, mine, theirs in (("question", rec.stem, source.stem), ("explanation", rec.solution_text, source.solution)):
+            rows, expected = table_rows(mine), table_rows(theirs)
+            if mine and expected and not rows:
+                add(n, "check", f"The {name} has a table in English; here it is plain lines.")
+            elif mine and expected and rows != expected:
+                add(n, "check", f"The table in the {name} has {max(rows - 2, 0)} rows under its header; the English has {expected - 2}.")
         ours, wanted = _bullet_count(rec.solution_text), _bullet_count(source.solution)
         if wanted and abs(ours - wanted) > 1:
             add(n, "check", f"The explanation has {ours} points; the English has {wanted}.")
