@@ -14,7 +14,7 @@ from app.config.logger import setup_logger
 from app.pipeline.patterns import HEADER_TAG_KEYS, TABLE_ROW_PATTERN
 from app.pipeline.regex_question_parser import QuestionRecord, parse_question_block, split_into_question_blocks
 from app.pipeline.rich_format import apply_pdf_formatting, drop_running_lines, strip_markdown
-from app.pipeline.rich_pdf_text import RichLine, RichPage, has_devanagari, read_rich_pages
+from app.pipeline.rich_pdf_text import RichLine, RichPage, has_devanagari, join_tables, read_rich_pages, table_lines
 
 logger = setup_logger("LanguagePaper")
 
@@ -102,21 +102,42 @@ def _latin_option_letters(lines: List[RichLine]) -> None:
         return
 
 
-def _columns(row: str) -> int:
-    return len(re.findall(r"(?<!\\)\|", row)) - 1
-
-
 def table_rows(text: str) -> int:
     return sum(1 for line in (text or "").split("\n") if TABLE_ROW_PATTERN.match(line))
 
 
+def _with_whole_tables(pages: List[RichPage]) -> List[RichPage]:
+    """Tables cut by a page break in one piece, on the page where they start.
+
+    Nothing may stand between the pieces. A single row no table continues goes back to its plain lines.
+    """
+    pages = [RichPage(p.number, p.height, list(p.lines)) for p in pages]
+    last: Optional[RichPage] = None  # the page before that still has lines
+    for page in pages:
+        grid = page.lines[0].grid if page.lines else None
+        if last and grid and last.lines[-1].grid:
+            start = next(l for l in last.lines if l.grid is last.lines[-1].grid)
+            joined = join_tables(start.grid, grid)
+            if joined:
+                last.lines = [l for l in last.lines if l.grid is not start.grid]
+                last.lines += table_lines(joined, start.x0, start.y, start.size)
+                page.lines = [l for l in page.lines if l.grid is not grid]
+        if page.lines:
+            last = page
+    for page in pages:
+        lines: List[RichLine] = []
+        for i, line in enumerate(page.lines):
+            if line.grid is None or not line.grid.loose:
+                lines.append(line)
+            elif i == 0 or page.lines[i - 1].grid is not line.grid:
+                lines += line.grid.loose
+        page.lines = lines
+    return pages
+
+
 def _prepare_pages(pages: List[RichPage]) -> List[RichPage]:
-    prepared = [RichPage(p.number, p.height, [_english_labels(l) for l in p.lines]) for p in drop_running_lines(pages)]
-    # A table that runs over a page break: its second half has no header of its own
-    for before, page in zip(prepared, prepared[1:]):
-        if (before.lines and before.lines[-1].table and len(page.lines) > 1 and page.lines[0].table
-                and _columns(before.lines[-1].text) == _columns(page.lines[0].text)):
-            del page.lines[1]
+    prepared = [RichPage(p.number, p.height, [_english_labels(l) for l in p.lines])
+                for p in _with_whole_tables(drop_running_lines(pages))]
     # Option letters are settled per question, which may run over a page break
     flat = [(page, i) for page in prepared for i in range(len(page.lines))]
     starts = [n for n, (page, i) in enumerate(flat) if re.match(r"^Q\s*\d+\s*[.:\-]", page.lines[i].text)]
@@ -214,6 +235,11 @@ def _numbers(text: str) -> List[str]:
 
 def _bullet_count(text: str) -> int:
     return len(re.findall(r"(?m)^\s*[-•]\s", text or ""))
+
+
+# How check_against_english() words a lost table or row
+TABLE_ISSUES = tuple(f"The {start}" for start in (
+    "question has a table", "explanation has a table", "table in the question", "table in the explanation"))
 
 
 def check_against_english(records: List[QuestionRecord], english: Dict[int, EnglishQuestion]) -> Dict[int, List[Dict[str, str]]]:
