@@ -59,6 +59,7 @@ _CORE_CONCEPT_KEY = r"Core[-\s]?Concept"
 _NATURE_KEY = r"(?<!Question )(?<!Question)\bNature"
 _APPROACH_KEY = r"Approach"
 _ALL_KEYS = (_SUBJECT_KEY, _TOPIC_KEY, _SUBTOPIC_KEY, _DIFFICULTY_KEY, _TYPE_KEY, _CORE_CONCEPT_KEY, _NATURE_KEY, _APPROACH_KEY)
+HEADER_TAG_KEYS = "|".join(_ALL_KEYS)
 
 
 def _tag_pattern(key: str) -> re.Pattern:

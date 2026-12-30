@@ -89,6 +89,30 @@ def test_unusable_pdfs_are_refused_with_a_reason(pdf, lines, language, message):
         read_language_paper("x.pdf", language)
 
 
+TAGS = ("[Subject: Ancient History] [Microtheme: Philosophical Schools] [Nano Theme: Schools & Their Founders] "
+        "[Core Concept: Scholars] [Difficulty: Moderate] [Nature: Static – Advanced] [Approach: Elimination]")
+
+
+def test_tags_printed_above_the_next_question_are_not_read_into_this_one(pdf):
+    pdf(_question(1) + [_line(TAGS, bold=TAGS)], _question(2))
+    paper = read_language_paper("x.pdf", "Hindi")
+    first, second = paper.records
+    assert "[" not in first.solution_text and first.solution_text.rstrip().endswith(FILLER)
+    assert first.solution_text == second.solution_text and "**दिल्ली**" in first.solution_text
+
+
+@pytest.mark.parametrize("tags", [
+    TAGS,
+    f"**{TAGS}**",
+    TAGS.replace("Their Founders", "Their**\n\n**Founders").replace("[Approach: ", "[Approach:**\n\n**"),
+    TAGS.replace("[Core Concept", "[Core**\n\n**Concept"),
+])
+def test_only_closing_tags_are_removed(tags):
+    assert language_paper.without_trailing_tags(f"दिल्ली **राजधानी** है।\n\n{tags}") == "दिल्ली **राजधानी** है।"
+    for kept in (f"{tags}\n\nदिल्ली", "दिल्ली [Subject: History]", "सूची [1] [2]", "", None):
+        assert language_paper.without_trailing_tags(kept) == kept
+
+
 def test_bold_marks_are_placed_where_markdown_accepts_them():
     text = "एक (दो) तीन"
     flags = [ch in "(दो)" for ch in text]
@@ -288,3 +312,32 @@ async def test_admin_corrects_the_hindi_text_and_students_get_it(exam_id, pdf):
     stems, options, _ = await _texts(L.HINDI)
     assert stems[0] == "भारत की **राजधानी** क्या है?" and options.count("**विकल्प दो**") == 1
     assert await _texts(L.ENGLISH) == english
+
+
+@pytest.mark.anyio
+async def test_saved_tags_are_removed_only_when_applied_and_never_from_english(exam_id, pdf, monkeypatch):
+    from app.scripts import remove_translated_header_tags as script
+
+    forgotten = []
+
+    async def forget(exam, questions, language):
+        forgotten.append((exam, questions, language))
+
+    monkeypatch.setattr(script, "_forget_cached_text", forget)
+    pdf(_question(1), _question(2))
+    await _import(exam_id)
+    clean = await _texts(L.HINDI)
+    async with _session() as s:
+        for row in (await s.exec(select(QuestionExplanation).where(QuestionExplanation.question_id == 1))).all():
+            row.detailed_solution += f"\n\n{TAGS}"
+            s.add(row)
+        await s.commit()
+    dirty, english = await _texts(L.HINDI), await _texts(L.ENGLISH)
+
+    assert await script.main(session_factory=_session) == 1
+    assert await _texts(L.HINDI) == dirty and not forgotten
+    assert await script.main(exam_id=exam_id + 1, apply=True, session_factory=_session) == 0
+    assert await script.main(apply=True, session_factory=_session) == 1
+    assert await _texts(L.HINDI) == clean and await _texts(L.ENGLISH) == english
+    assert forgotten == [(exam_id, [1], L.HINDI)]
+    assert await script.main(apply=True, session_factory=_session) == 0

@@ -28,8 +28,14 @@ export function useExamUpload() {
   const [negativeMarks, setNegativeMarks] = useState('0.67');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
-  // Optional Hindi and Marathi PDFs of the same paper, added once the English one is extracted
+  // Hindi and Marathi PDFs of the same paper, added once the English one is extracted
   const [languageFiles, setLanguageFiles] = useState<Partial<Record<PaperLanguage, File>>>({});
+
+  // An exam paper is uploaded only with all three of its PDFs; a mixed question bank is a single file
+  const missingPdfs = [
+    ...(selectedFile ? [] : [paperMode === 'EXAM_WISE' ? 'English' : 'question bank']),
+    ...(paperMode === 'EXAM_WISE' ? PAPER_LANGUAGES.filter((l) => l.code !== 'en' && !languageFiles[l.code]).map((l) => l.name) : []),
+  ];
 
   const [isUploading, setIsUploading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
@@ -102,6 +108,10 @@ export function useExamUpload() {
   const executeUpload = async (conflictResolution: string = 'CHECK'): Promise<boolean> => {
     if (!selectedFile) {
       setStatusMessage({ text: 'Please select a PDF file to upload.', isError: true });
+      return false;
+    }
+    if (missingPdfs.length > 0) {
+      setStatusMessage({ text: `Add the ${missingPdfs.join(' and ')} PDF to upload this paper.`, isError: true });
       return false;
     }
 
@@ -220,6 +230,7 @@ export function useExamUpload() {
     setPaperType,
     languageFiles,
     setLanguageFiles,
+    missingPdfs,
     marksPerQuestion,
     setMarksPerQuestion,
     negativeMarks,

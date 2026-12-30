@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from app.config.logger import setup_logger
-from app.pipeline.patterns import TABLE_ROW_PATTERN
+from app.pipeline.patterns import HEADER_TAG_KEYS, TABLE_ROW_PATTERN
 from app.pipeline.regex_question_parser import QuestionRecord, parse_question_block, split_into_question_blocks
 from app.pipeline.rich_format import apply_pdf_formatting, drop_running_lines, strip_markdown
 from app.pipeline.rich_pdf_text import RichLine, RichPage, has_devanagari, read_rich_pages
@@ -30,6 +30,10 @@ _LABELS = (
 # Option letters a translator may have replaced; only used in a question without (A)-(D)
 _OPTION_LETTERS = ("अबकड", "अबसद", "कखगघ", ("ए", "बी", "सी", "डी"))
 _HEADER_TAG = re.compile(r"\s*\[[^\[\]]{1,200}\]")
+# Header tags closing a text: "[Subject: ...] [Microtheme: ...] ...". Papers that print this line above "Q10."
+# leave it at the end of question 9, often bold and wrapped over several lines.
+_TAGS_START = re.compile(rf"(?:^|\s)[\s*]*\[\s*(?:{HEADER_TAG_KEYS})\s*:", re.IGNORECASE)
+_ONLY_TAGS = re.compile(rf"(?:\s*\[\s*(?:{HEADER_TAG_KEYS})\s*:[^\[\]]*\]){{2,}}\s*", re.IGNORECASE)
 _FOREIGN = re.compile(r"[\u0180-\u02af\u0370-\u03ff\u0400-\u04ff\ue000-\uf8ff]")
 _NUMBER = re.compile(r"\d+")
 # Very common words of one language that the other does not use, to notice a PDF in the wrong slot
@@ -133,6 +137,15 @@ def _markdown(pages: List[RichPage]) -> str:
     return "\n".join(parts)
 
 
+def without_trailing_tags(text: str) -> str:
+    """The text without a run of header tags at its very end; tags anywhere else are left alone."""
+    for start in _TAGS_START.finditer(text or ""):
+        # Joined up first: a line may end inside a tag, even inside its name ("[Core" / "Concept: ...]")
+        if _ONLY_TAGS.fullmatch(" ".join(text[start.start():].replace("*", "").split())):
+            return text[:start.start()].rstrip()
+    return text
+
+
 def _without_header_tags(block: Dict[str, Any]) -> Dict[str, Any]:
     """Drops "[Subject: ...]" tags after the question number: the English paper already supplied them."""
     m = re.match(r"(Q\s*\d+\s*[.:\-]?)", block["clean_text"])
@@ -177,6 +190,11 @@ def read_language_paper(pdf_path: str, language_name: str) -> LanguagePaper:
     formatting = apply_pdf_formatting(records, pages)
     logger.info(f"{language_name} paper: {len(records)} questions read, "
                 f"formatting kept on {len(formatting['formatted'])}, plain on {len(formatting['kept_plain'])}.")
+    # After the formatting, which compares the solution with the PDF's own letters
+    for rec in records:
+        rec.solution_text = without_trailing_tags(rec.solution_text)
+        rec.common_mistake = without_trailing_tags(rec.common_mistake)
+        rec.options = {label: without_trailing_tags(text) for label, text in rec.options.items()}
     return LanguagePaper(records, formatting["kept_plain"])
 
 
