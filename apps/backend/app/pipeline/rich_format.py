@@ -137,25 +137,30 @@ def format_lines(lines: List[RichLine]) -> str:
 
 
 def drop_running_lines(pages: List[RichPage]) -> List[RichPage]:
-    """Leaves out page headers, footers and page numbers: the same first or last line on most pages."""
+    """Leaves out page headers, footers and page numbers: the same first or last line on most pages.
+
+    Chrome prints two of them (the date and the address), so the lines next to a dropped one are looked at too.
+    """
     def key(line: RichLine) -> str:
         return re.sub(r"\d+", "#", line.text.strip())
 
-    edges: Counter = Counter()
-    for page in pages:
-        edges.update({key(l) for l in page.lines[:1] + page.lines[-1:]})
-    running = {k for k, n in edges.items() if n >= 3 and n > len(pages) / 2}
-    if not running:
-        return pages
-    kept = []
-    for page in pages:
-        lines = list(page.lines)
-        while lines and key(lines[0]) in running:
-            lines.pop(0)
-        while lines and key(lines[-1]) in running:
-            lines.pop()
-        kept.append(RichPage(page.number, page.height, lines))
-    return kept
+    for _ in range(3):
+        edges: Counter = Counter()
+        for page in pages:
+            edges.update({key(l) for l in page.lines[:1] + page.lines[-1:]})
+        running = {k for k, n in edges.items() if n >= 3 and n > len(pages) / 2}
+        if not running:
+            break
+        kept = []
+        for page in pages:
+            lines = list(page.lines)
+            while lines and key(lines[0]) in running:
+                lines.pop(0)
+            while lines and key(lines[-1]) in running:
+                lines.pop()
+            kept.append(RichPage(page.number, page.height, lines))
+        pages = kept
+    return pages
 
 
 def question_lines(pages: List[RichPage]) -> Dict[int, List[RichLine]]:
