@@ -103,9 +103,7 @@ export function CTASection({ onSignup, onLogin }: CTASectionProps) {
             margin: '0 auto 40px',
           }}
         >
-          Join thousands of aspirants using adaptive diagnostics to rank higher.
-          Join thousands of aspirants using adaptive diagnostics to rank higher.
-          Start free — no credit card, no commitment.
+          Every rank starts with one question. Solve yours today, free. No card needed.
         </p>
         <div
           style={{

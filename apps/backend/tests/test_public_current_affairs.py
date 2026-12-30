@@ -103,6 +103,30 @@ async def test_detail_is_public_and_hides_unpublished(client):
 
 
 @pytest.mark.anyio
+async def test_uploaded_pdf_sections_are_public_as_headlines_but_one_liners_are_not(client):
+    async with AsyncSession(test_engine, expire_on_commit=False) as session:
+        rows = [
+            CurrentAffair(title=f"{kind} item", content="paid text", topic="Culture", kind=kind, date=dt.date(2026, 9, 3))
+            for kind in ("prelims", "mains", "one_liner")
+        ]
+        session.add_all(rows)
+        await session.commit()
+        ids = [r.id for r in rows]
+    try:
+        body = (await client.get(BASE, params={"topic": "Culture"})).json()
+        assert [i["id"] for i in body["items"]] == ids[:2] and body["total"] == 2
+        assert "paid text" not in str(body)
+        detail = await client.get(f"{BASE}/{ids[0]}")
+        assert detail.status_code == 200 and "content" not in detail.json()
+        assert (await client.get(f"{BASE}/{ids[2]}")).status_code == 404
+    finally:
+        async with AsyncSession(test_engine) as session:
+            for i in ids:
+                await session.delete(await session.get(CurrentAffair, i))
+            await session.commit()
+
+
+@pytest.mark.anyio
 async def test_authenticated_detail_no_longer_exposes_drafts_to_students(client):
     headers = {"Authorization": f"Bearer {create_access_token(subject=_state['student'], role='STUDENT')}"}
     res = await client.get(f"/api/v1/current-affairs/{_state['hidden']}", headers=headers)

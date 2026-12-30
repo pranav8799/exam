@@ -218,12 +218,15 @@ async def test_upload_review_publish_and_student_feeds(client):
     index = (await client.get(f"{API}/index", params={"kind": "prelims"}, headers=_student())).json()
     assert len(index) == 36 and index[0]["date"] == "2026-10-15" and "content" not in index[0]
 
-    # The daily news feed and the public marketing site still only show hand-written news
+    # The daily news feed still only shows hand-written news
     news = (await client.get(f"{API}/", headers=_student())).json()
     assert [n["id"] for n in news] == [_state["news"]]
-    public = (await client.get("/api/v1/public/current-affairs")).json()
-    assert [n["id"] for n in public["items"]] == [_state["news"]]
-    assert (await client.get(f"/api/v1/public/current-affairs/{day[0]['id']}")).status_code == 404
+    # The public marketing site lists the published items too, as headlines without the article
+    public = (await client.get("/api/v1/public/current-affairs", params={"size": 50})).json()
+    assert public["total"] == 37 and {n["id"] for n in public["items"]} == {_state["news"], *(i["id"] for i in index)}
+    assert all("content" not in n and "data" not in n for n in public["items"])
+    detail = await client.get(f"/api/v1/public/current-affairs/{day[0]['id']}")
+    assert detail.status_code == 200 and "content" not in detail.json()
 
     # PDF items can be bookmarked like news articles
     assert (await client.post(f"{API}/{day[0]['id']}/bookmark", headers=_student())).status_code == 200

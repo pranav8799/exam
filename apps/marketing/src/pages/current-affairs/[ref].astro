@@ -57,7 +57,7 @@ const dateLabel = new Date(affair.date).toLocaleDateString('en-IN', { day: 'nume
     <div class="landing-container mk-narrow">
       <Breadcrumbs items={crumbs} />
       <div class="section-label">
-        Current Affairs{affair.topic && ` · ${affair.topic}`}{affair.subtopic && ` · ${affair.subtopic}`}
+        Current Affairs{affair.topic && ` · ${affair.topic}`}
       </div>
       <h1 class="section-heading" style="font-weight:800;color:var(--text-main);margin-bottom:8px">{affair.title}</h1>
       <p style="font-size:13px;color:var(--text-muted);margin:0 0 32px"><time datetime={affair.date}>{dateLabel}</time></p>
@@ -65,7 +65,7 @@ const dateLabel = new Date(affair.date).toLocaleDateString('en-IN', { day: 'nume
         <h2 style="font-size:20px;font-weight:800;color:var(--text-main);margin:0 0 8px">Read the full article with Plan 2</h2>
         <p style="color:var(--text-muted);margin:0 0 18px">Daily current affairs, Prelims facts, Mains analysis and one-liners, linked to the PYQs they connect to.</p>
         <a href="/pricing" class="btn btn-primary anim-glow touch-target" style="padding:14px 28px">See plans</a>
-        <p style="margin:12px 0 0;font-size:13px;color:var(--text-muted)">New here? <a href="/signup" style="color:var(--primary-red)">Create a free account</a></p>
+        <p style="margin:12px 0 0;font-size:13px;color:var(--text-muted)">New here? <a href="/signup" style="color:var(--primary-red)">Create a free account</a>. Already on Plan 2? <a href={`/learn/current-affairs/${affair.id}`} style="color:var(--primary-red)">Read it in the app</a></p>
       </section>
       <p style="margin-top:28px"><a href="/current-affairs" style="color:var(--primary-red)">← All current affairs</a></p>
     </div>

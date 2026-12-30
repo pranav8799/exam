@@ -2,7 +2,7 @@
 /**
  * "Exams we cover": one card per exam page, with live paper counts from the backend when it answers.
  * Used on the home page and the /exams page. Rendered on the server, so counts stay current.
- * On the home page (`marquee`) the cards scroll right to left in a loop and pause on hover or focus;
+ * On the home page (`marquee`) the cards move right to left in a loop (lib/autoScroll.ts) and visitors can swipe or drag them;
  * the /exams page shows them as a grid. "Practise free" opens the exam's PYQ practice page.
  */
 import { getCollection } from 'astro:content';
@@ -34,10 +34,8 @@ const coverageFor = (code?: string) => (code ? coverage.find((c) => c.code === c
 const years = (c: ExamCoverage) =>
   c.first_year && c.last_year ? (c.first_year === c.last_year ? String(c.first_year) : `${c.first_year}–${c.last_year}`) : null;
 const fmt = (n: number) => n.toLocaleString('en-IN');
-// The marquee loops by sliding one full copy of the cards; the second copy is hidden from assistive tech.
-const copies = marquee ? [false, true] : [false];
-// Seconds per card keeps the speed the same however many exams there are.
-const duration = Math.max(20, exams.length * 7);
+// The strip loops over three copies of the cards; the repeats are hidden from assistive tech.
+const copies = marquee ? [false, true, true] : [false];
 ---
 
 <section id="exams" class="landing-section-padding mk-exams" aria-labelledby={heading ? 'exams-heading' : undefined}>
@@ -54,8 +52,8 @@ const duration = Math.max(20, exams.length * 7);
       </div>
     )}
 
-    <div class={marquee ? 'mk-exams-marquee' : undefined}>
-      <div class={marquee ? 'mk-exams-track' : 'mk-exams-grid'} style={marquee ? `--mk-duration:${duration}s` : undefined}>
+    <div class={marquee ? 'mk-exams-marquee' : undefined} data-auto-scroll={marquee ? '' : undefined} data-copies={marquee ? copies.length : undefined}>
+      <div class={marquee ? 'mk-exams-track' : 'mk-exams-grid'}>
         {copies.map((isCopy) =>
           exams.map((e) => {
             const c = coverageFor(e.data.examCode);
@@ -93,27 +91,18 @@ const duration = Math.max(20, exams.length * 7);
   .mk-exams-head { text-align: center; margin-bottom: 44px; }
   .mk-exams-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 
-  /* Home page: cards slide right to left; the track holds two copies and moves by one copy (-50%). */
+  /* Home page: a native scroll strip (swipe, trackpad, drag) that lib/autoScroll.ts moves slowly. */
   .mk-exams-marquee {
-    overflow: hidden; padding: 8px 0 16px;
+    overflow-x: auto; scrollbar-width: none; cursor: grab; padding: 8px 0 16px;
     -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
     mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
   }
-  .mk-exams-track {
-    display: flex; gap: 20px; width: max-content;
-    animation: mk-exams-scroll var(--mk-duration, 40s) linear infinite;
-  }
+  .mk-exams-marquee::-webkit-scrollbar { display: none; }
+  .mk-exams-marquee:global(.is-dragging) { cursor: grabbing; user-select: none; }
+  .mk-exams-track { display: flex; gap: 20px; width: max-content; }
   .mk-exams-track .mk-exam { width: min(320px, 78vw); flex-shrink: 0; }
-  .mk-exams-marquee:hover .mk-exams-track,
-  .mk-exams-marquee:focus-within .mk-exams-track { animation-play-state: paused; }
-  @keyframes mk-exams-scroll {
-    from { transform: translateX(0); }
-    /* half the track plus half a gap, so the copy lands exactly where the first card started */
-    to { transform: translateX(calc(-50% - 10px)); }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .mk-exams-marquee { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
-    .mk-exams-track { animation: none; }
+    .mk-exams-marquee { -webkit-mask-image: none; mask-image: none; }
     .mk-exams-track .mk-exam[aria-hidden='true'] { display: none; }
   }
 

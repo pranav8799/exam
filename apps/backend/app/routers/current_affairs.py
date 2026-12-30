@@ -1,12 +1,12 @@
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case
-from sqlmodel import select, desc, func, asc
+from sqlmodel import select, desc, func, asc, col
 from app.db.session import AsyncSession, get_async_session
 from app.core.deps import require_current_affairs, require_roles, require_admin_section
 from app.db.models.enums import UserRole
 from app.db.models.user import User
-from app.db.models.current_affairs import ALL_KINDS, KIND_NEWS, CurrentAffair, CurrentAffairBookmark
+from app.db.models.current_affairs import ALL_KINDS, KIND_NEWS, KIND_ONE_LINER, CurrentAffair, CurrentAffairBookmark
 from app.services.current_affairs_pyq_service import find_tagged_pyqs
 from pydantic import BaseModel, ConfigDict
 import datetime as dt
@@ -287,6 +287,10 @@ async def delete_current_affair(
     return {"status": "deleted"}
 
 
+# On the public site: every section with a headline of its own (a one-liner's title is only its question)
+_PUBLIC_KINDS = tuple(k for k in ALL_KINDS if k != KIND_ONE_LINER)
+
+
 class PublicCurrentAffair(BaseModel):
     """A headline for the public site. The article itself is part of Plan 2, so its text is never sent here."""
     model_config = ConfigDict(from_attributes=True)
@@ -313,14 +317,14 @@ async def list_public_current_affairs(
     topic: Optional[str] = None,
     session: AsyncSession = Depends(get_async_session),
 ):
-    filters = [CurrentAffair.is_published == True, CurrentAffair.kind == KIND_NEWS]
+    filters = [CurrentAffair.is_published == True, col(CurrentAffair.kind).in_(_PUBLIC_KINDS)]
     if topic:
         filters.append(CurrentAffair.topic == topic)
     total = (await session.exec(select(func.count()).select_from(CurrentAffair).where(*filters))).one()
     stmt = (
         select(CurrentAffair)
         .where(*filters)
-        .order_by(desc(CurrentAffair.date), desc(CurrentAffair.id))
+        .order_by(*_feed_order())
         .offset((page - 1) * size)
         .limit(size)
     )
@@ -334,6 +338,6 @@ async def get_public_current_affair(
     session: AsyncSession = Depends(get_async_session),
 ):
     affair = await session.get(CurrentAffair, id)
-    if not affair or not affair.is_published or affair.kind != KIND_NEWS:
+    if not affair or not affair.is_published or affair.kind not in _PUBLIC_KINDS:
         raise HTTPException(status_code=404, detail="Current affair not found")
     return affair

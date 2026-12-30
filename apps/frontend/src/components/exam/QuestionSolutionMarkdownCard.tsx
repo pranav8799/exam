@@ -7,14 +7,11 @@ import {
   AlertTriangle,
   Award,
   Loader2,
-  BrainCircuit,
-  Layers,
   FileCheck2,
   BookmarkCheck,
 } from 'lucide-react';
-import { formatEnum } from '../../utils/formatEnum';
 import { resolveQuestionType } from '../../utils/questionType';
-import { useExamText, ExamTextKey } from '../../i18n/examText';
+import { useExamText } from '../../i18n/examText';
 import { MarkdownText } from '../common/MarkdownText';
 
 export interface DistractorItem {
@@ -152,9 +149,7 @@ export function QuestionSolutionMarkdownCard({
   }
 
   const correctLabel = (solution.correct_option_label || 'A').replace(/[\(\)\.\s]/g, '').toUpperCase();
-  const difficulty = solution.difficulty || 'MEDIUM';
   // Real question type only; placeholders like "Conceptual Reasoning" are skipped
-  const questionType = resolveQuestionType(solution.question_type_tag, solution.cognitive_skill);
   const cognitiveSkill = resolveQuestionType(solution.cognitive_skill);
 
   const explObj = typeof solution.explanation === 'object' && solution.explanation !== null ? solution.explanation : null;
@@ -211,7 +206,7 @@ export function QuestionSolutionMarkdownCard({
         fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
-      {/* Header Banner with Accuracy & Badges */}
+      {/* Header banner: the correct option and the student's own */}
       <div
         style={{
           padding: '16px 20px',
@@ -289,71 +284,7 @@ export function QuestionSolutionMarkdownCard({
                 </span>
               )}
             </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {t('solutionSubtitle')}
-            </span>
           </div>
-        </div>
-
-        {/* Cognitive & Taxonomy Badges */}
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-          <span
-            style={{
-              padding: '4px 10px',
-              borderRadius: 'var(--radius)',
-              fontSize: 11,
-              fontWeight: 700,
-              backgroundColor:
-                difficulty === 'EASY' ? '#ECFDF5' : difficulty === 'HARD' ? '#FEF2F2' : '#FFFBEB',
-              color:
-                difficulty === 'EASY' ? '#3A8B53' : difficulty === 'HARD' ? '#DC2626' : '#F2B623',
-              border: `1px solid ${
-                difficulty === 'EASY' ? '#A7F3D0' : difficulty === 'HARD' ? '#FECACA' : '#FDE68A'
-              }`,
-            }}
-          >
-            {['EASY', 'MEDIUM', 'HARD'].includes(String(difficulty).toUpperCase())
-              ? t(`${String(difficulty).toUpperCase()}_TIER` as ExamTextKey)
-              : `${formatEnum(difficulty)} Tier`}
-          </span>
-          {solution.topic && (
-            <span
-              style={{
-                padding: '4px 10px',
-                borderRadius: 'var(--radius)',
-                fontSize: 11,
-                fontWeight: 600,
-                backgroundColor: 'var(--bg-hover)',
-                color: 'var(--text-secondary)',
-                border: '1px solid #E2E8F0',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <Layers size={12} />
-              {formatEnum(solution.topic)}
-            </span>
-          )}
-          {questionType && (
-            <span
-              style={{
-                padding: '4px 10px',
-                borderRadius: 'var(--radius)',
-                fontSize: 11,
-                fontWeight: 600,
-                backgroundColor: '#EFF6FF',
-                color: '#1D4ED8',
-                border: '1px solid #BFDBFE',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <BrainCircuit size={12} />
-              {questionType}
-            </span>
-          )}
         </div>
       </div>
 

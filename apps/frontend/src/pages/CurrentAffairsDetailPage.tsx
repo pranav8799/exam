@@ -8,7 +8,6 @@ import { ArrowLeft, Bookmark } from 'lucide-react';
 import {
   addCurrentAffairBookmark,
   fetchCurrentAffairBookmarks,
-  formatStamp,
   removeCurrentAffairBookmark,
   sectionLabel,
 } from '../services/currentAffairsService';
@@ -124,11 +123,8 @@ export function CurrentAffairsDetailPage() {
               </span>
               {affair.topic && (
                 <span style={{ fontSize: 12, padding: '4px 12px', backgroundColor: 'var(--bg-subtle)', borderRadius: 16, color: 'var(--text-primary)', fontWeight: 500 }}>
-                  {[affair.topic, affair.subtopic, affair.nano_theme].filter(Boolean).join(' › ')}
+                  Subject: {affair.topic.trim()}
                 </span>
-              )}
-              {(affair.published_at || affair.created_at) && (
-                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Published {formatStamp(affair.published_at || affair.created_at)}</span>
               )}
               <button
                 type="button"

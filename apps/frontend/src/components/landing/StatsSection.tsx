@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BarChart2, FileText, BookOpen, Zap } from 'lucide-react';
+import { FileText, BookOpen, Gift, Layers } from 'lucide-react';
 
 export function useCountUp(target: number, duration = 2200) {
   const [n, setN] = useState(0);
@@ -32,14 +32,13 @@ export function useCountUp(target: number, duration = 2200) {
 
 interface StatProps {
   value: number;
-  suffix: string;
   label: string;
   icon: React.ElementType;
   color: string;
   bg: string;
 }
 
-function StatCard({ value, suffix, label, icon: Icon, color, bg }: StatProps) {
+function StatCard({ value, label, icon: Icon, color, bg }: StatProps) {
   const { n, ref } = useCountUp(value);
   return (
     <div
@@ -93,8 +92,7 @@ function StatCard({ value, suffix, label, icon: Icon, color, bg }: StatProps) {
           lineHeight: 1.05,
         }}
       >
-        {n >= 1000 ? `${(n / 1000).toFixed(0)}K` : n}
-        {suffix}
+        {n.toLocaleString('en-IN')}
       </div>
 
       {/* Accent bar */}
@@ -117,12 +115,23 @@ function StatCard({ value, suffix, label, icon: Icon, color, bg }: StatProps) {
   );
 }
 
-export function StatsSection() {
+export interface StatsSectionProps {
+  /** Live counts from the question bank */
+  questions: number;
+  papers: number;
+  subjects: number;
+  /** e.g. "1979–2025"; null when the years are not known */
+  years: string | null;
+  freeQuestions: number;
+}
+
+/** Only numbers we can back up: counts from the question bank and the free plan's allowance. */
+export function StatsSection({ questions, papers, subjects, years, freeQuestions }: StatsSectionProps) {
   const stats: StatProps[] = [
-    { value: 100000, suffix: '+', label: 'Questions in Bank',           icon: BookOpen,  color: 'var(--primary-red)', bg: 'rgba(var(--primary-red-rgb), 0.15)'   },
-    { value: 95,     suffix: '%', label: 'Diagnostic Classification Accuracy', icon: BarChart2,  color: '#3A8B53', bg: 'rgba(58, 139, 83, 0.15)'  },
-    { value: 50,     suffix: '+', label: 'Subjects Covered',            icon: FileText,  color: '#199EAE', bg: 'rgba(25, 158, 174, 0.15)'  },
-    { value: 100,    suffix: '+', label: 'Smart Insights Daily',           icon: Zap,       color: '#F2B623', bg: 'rgba(242, 182, 35, 0.15)'  },
+    { value: questions,     label: 'Previous year questions',  icon: BookOpen, color: 'var(--primary-red)', bg: 'rgba(var(--primary-red-rgb), 0.15)' },
+    { value: papers,        label: years ? `Exam papers, ${years}` : 'Exam papers', icon: FileText, color: '#3A8B53', bg: 'rgba(58, 139, 83, 0.15)' },
+    { value: subjects,      label: 'Subjects covered',         icon: Layers,   color: '#199EAE', bg: 'rgba(25, 158, 174, 0.15)' },
+    { value: freeQuestions, label: 'Free questions to start',  icon: Gift,     color: '#F2B623', bg: 'rgba(242, 182, 35, 0.15)' },
   ];
 
   return (
@@ -172,6 +181,9 @@ export function StatsSection() {
           >
             Trusted by Serious Aspirants
           </h2>
+          <p className="section-subheading" style={{ color: 'var(--text-disabled)', maxWidth: 480, margin: '12px auto 0' }}>
+            Real counts from our question bank, updated as we add new papers.
+          </p>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 lg:gap-6">

@@ -475,54 +475,42 @@ input::-ms-clear {
 }
 
 /* Features Marquee Carousel */
-/* Card width = 300px, gap = 24px → per-card step = 324px × 6 cards = 1944px */
-@keyframes feature-marquee {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-1944px);
-  }
-}
-
+/* A native scroll strip (swipe, trackpad, drag). The marketing site's lib/autoScroll.ts moves it slowly. */
 .feature-marquee-outer {
   position: relative;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  cursor: grab;
 }
 
-.feature-marquee-outer:hover .feature-marquee-track {
-  animation-play-state: paused;
+.feature-marquee-outer::-webkit-scrollbar {
+  display: none;
+}
+
+.feature-marquee-outer.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .feature-marquee-track {
   display: flex;
   gap: 24px;
   width: max-content;
-  animation: feature-marquee 22s linear infinite;
   padding: 12px 0 20px;
 }
 
-/* On mobile: disable marquee animation, make touch-scrollable */
 @media (max-width: 768px) {
-  .feature-marquee-track {
-    animation: none;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: var(--space-3, 12px);
-  }
-  .feature-marquee-track > * {
-    scroll-snap-align: start;
-  }
   .feature-marquee-fade-left,
   .feature-marquee-fade-right {
-    width: 40px;
+    width: 24px !important;
   }
 }
 
-/* Reduced motion: no marquee */
+/* Reduced motion: the strip does not move, so the repeated cards are not needed */
 @media (prefers-reduced-motion: reduce) {
-  .feature-marquee-track {
-    animation: none;
+  .feature-marquee-card[aria-hidden='true'] {
+    display: none !important;
   }
 }
 

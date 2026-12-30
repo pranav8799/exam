@@ -544,12 +544,6 @@ function SavedCurrentAffairsList({ isMobile, onCountChange }: { isMobile: boolea
                     {a.topic && (
                       <span style={{ background: '#0E1A33', color: '#C9A227', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.topic}</span>
                     )}
-                    {a.subtopic && (
-                      <span style={{ background: '#F0ECDE', color: '#10192E', fontWeight: 700, padding: '2px 9px', borderRadius: 6 }}>{a.subtopic}</span>
-                    )}
-                    {(a.published_at || a.created_at) && (
-                      <span style={{ color: 'var(--text-muted)' }}>Published {formatStamp(a.published_at || a.created_at)}</span>
-                    )}
                     <span style={{ color: 'var(--text-muted)' }}>Saved {formatStamp(a.bookmarked_at) || formatCaDate(a.bookmarked_at.slice(0, 10))}</span>
                   </div>
                   <h3 style={{ fontFamily: "'Source Serif 4', Georgia, serif", fontSize: isMobile ? 16.5 : 18, fontWeight: 700, lineHeight: 1.3, margin: 0, color: 'var(--text-primary)' }}>
