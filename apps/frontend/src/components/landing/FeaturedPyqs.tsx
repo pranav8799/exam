@@ -222,7 +222,12 @@ export function FeaturedPyqs({ questions, loading, selectedExam }: FeaturedPyqsP
         @media(max-width:960px){.ep-featured .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:640px){.ep-featured .fgrid{grid-template-columns:minmax(0,1fr)}}
         .ep-featured .fc h3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-        .ep-featured .fc .vq:hover{background:${INK};color:#fff}
+        .ep-featured .vq{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;color:#fff;cursor:pointer;background:linear-gradient(135deg,${RED},#B3151C);box-shadow:0 2px 8px rgba(227,27,35,.22);transition:box-shadow .2s,transform .2s}
+        .ep-featured .vq svg{transition:transform .2s}
+        .ep-featured .vq:hover{box-shadow:0 5px 14px rgba(227,27,35,.34);transform:translateY(-1px)}
+        .ep-featured .vq:hover svg{transform:translateX(3px)}
+        .ep-featured .vq:focus-visible{outline:2px solid ${INK};outline-offset:2px}
+        @media(prefers-reduced-motion:reduce){.ep-featured .vq,.ep-featured .vq svg{transition:none}}
       `}</style>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
         <div>
@@ -282,11 +287,6 @@ export function FeaturedPyqs({ questions, loading, selectedExam }: FeaturedPyqsP
                 </div>
                 <small style={{ color: MUTE, display: 'block', marginBottom: 8, fontSize: 13, lineHeight: 1.6 }}>
                   {q.subject_name || 'General'}
-                  {q.topic_name ? ` › ${q.topic_name}` : ''}
-                  {(() => {
-                    const p = difficultyPill(q.difficulty);
-                    return p ? <> · <span style={pillStyle(p.bg, p.fg)}>{p.label}</span></> : null;
-                  })()}
                 </small>
                 <h3 style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.4, margin: '0 0 14px' }}>{q.text || q.question_text}</h3>
                 <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -294,12 +294,8 @@ export function FeaturedPyqs({ questions, loading, selectedExam }: FeaturedPyqsP
                     type="button"
                     className="vq"
                     onClick={() => setOpen(q)}
-                    style={{
-                      borderRadius: 10, padding: '8px 16px', border: `1.5px solid ${INK}`, background: 'none', cursor: 'pointer',
-                      font: 'inherit', fontWeight: 600, color: INK, whiteSpace: 'nowrap', transition: 'background .15s, color .15s',
-                    }}
                   >
-                    View Question
+                    View Question <ArrowRight size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"

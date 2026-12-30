@@ -1,0 +1,59 @@
+---
+/** "Latest current affairs": the newest published headlines from the app. Left out when there are none. */
+import { api, type CurrentAffair } from '../../lib/api';
+import { slugify } from '../../lib/site';
+
+const SHOWN = 6;
+let items: CurrentAffair[] = [];
+try {
+  items = (await api.currentAffairs(1, SHOWN)).items;
+} catch (err) {
+  console.error('home current affairs: could not load headlines', err);
+}
+const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+---
+
+{items.length > 0 && (
+  <section id="current-affairs" class="landing-section-padding" aria-labelledby="ca-h">
+    <div class="landing-container hm-wrap">
+      <div class="hm-ca-head">
+        <div>
+          <h2 id="ca-h" class="hm-h2">Latest current affairs</h2>
+          <p class="hm-sub">Daily issues that matter for UPSC and State PSC exams.</p>
+        </div>
+        <a class="hm-ca-all" href="/current-affairs">View all current affairs →</a>
+      </div>
+      <ul class="hm-ca">
+        {items.map((a) => (
+          <li>
+            <a href={`/current-affairs/${a.id}-${slugify(a.title)}`}>
+              <span class="hm-ca-meta">
+                {a.topic && <b>{a.topic.trim()}</b>}
+                <time datetime={a.date}>{fmt(a.date)}</time>
+              </span>
+              <span class="hm-ca-title">{a.title}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+)}
+
+<style>
+  .hm-ca-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 24px; flex-wrap: wrap; margin-bottom: 20px; }
+  .hm-ca-head .hm-sub { margin-bottom: 0; }
+  .hm-ca-all { font-weight: 700; font-size: 15px; color: var(--primary-red); text-decoration: none; }
+  .hm-ca-all:hover { text-decoration: underline; }
+  .hm-ca { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .hm-ca a {
+    display: flex; flex-direction: column; gap: 8px; height: 100%; box-sizing: border-box; padding: 18px; text-decoration: none;
+    background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; transition: border-color .15s;
+  }
+  .hm-ca a:hover { border-color: var(--primary-red); }
+  .hm-ca-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; color: var(--text-muted); }
+  .hm-ca-meta b { color: var(--primary-red); font-weight: 700; }
+  .hm-ca-title { font-size: 16px; font-weight: 700; line-height: 1.4; color: var(--text-main); overflow-wrap: anywhere; }
+  @media (max-width: 1000px) { .hm-ca { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .hm-ca { grid-template-columns: minmax(0, 1fr); } }
+</style>

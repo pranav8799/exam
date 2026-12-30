@@ -19,14 +19,17 @@ interface Feature {
 
 interface FeatureCardProps extends Feature {
   paletteIndex: number;
+  /** A repeat of a card, there only for the endless loop */
+  isCopy: boolean;
 }
 
-function FeatureCard({ icon, title, desc, num, paletteIndex }: FeatureCardProps) {
+function FeatureCard({ icon, title, desc, num, paletteIndex, isCopy }: FeatureCardProps) {
   const p = iconPalettes[paletteIndex % iconPalettes.length];
 
   return (
     <div
       className="feature-marquee-card"
+      aria-hidden={isCopy || undefined}
       style={{
         width: 300,
         minHeight: 230,
@@ -42,7 +45,6 @@ function FeatureCard({ icon, title, desc, num, paletteIndex }: FeatureCardProps)
         gap: 0,
         boxShadow: `0 4px 24px ${p.glow}, 0 1px 0 rgba(255,255,255,0.08) inset`,
         transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-        cursor: 'default',
       }}
     >
       {/* Large watermark number */}
@@ -162,7 +164,7 @@ export function FeaturesSection() {
     { icon: <Ico.Trend />, title: 'Performance Analytics', desc: 'Visual dashboards with accuracy curves, improvement velocity, and Cognitive Readiness Index (ICRS).', num: '06' },
   ];
 
-  // Duplicate ×3 for seamless loop
+  // Three copies: the strip loops, with cards on both sides to swipe to
   const looped = [...features, ...features, ...features];
 
   return (
@@ -194,7 +196,11 @@ export function FeaturesSection() {
       <div style={{ position: 'relative' }}>
         <div
           className="feature-marquee-outer"
-          style={{ width: '100%', overflow: 'hidden', cursor: 'default' }}
+          data-auto-scroll
+          data-copies="3"
+          role="group"
+          aria-label="Platform features"
+          tabIndex={0}
         >
           <div className="feature-marquee-track">
             {looped.map((f, i) => (
@@ -202,6 +208,7 @@ export function FeaturesSection() {
                 key={i}
                 {...f}
                 paletteIndex={i % features.length}
+                isCopy={i >= features.length}
               />
             ))}
           </div>

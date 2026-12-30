@@ -21,7 +21,7 @@ const stripGoogleFontImports = {
 // links hit this Astro server and 404, so hand them off to the SPA dev server.
 const SPA_ORIGIN = process.env.SPA_ORIGIN || 'http://localhost:3000';
 const SPA_PREFIXES = [
-  '/signin', '/login', '/signup', '/register', '/dashboard', '/billing', '/practice-exam', '/guest-exam',
+  '/signin', '/login', '/signup', '/register', '/dashboard', '/billing', '/practice-exam', '/guest-exam', '/learn',
   '/verify-email', '/forgot-password', '/reset-password', '/change-password', '/sso-callback',
 ];
 const redirectAppPathsToSpa = {

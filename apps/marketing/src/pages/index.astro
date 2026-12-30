@@ -10,12 +10,35 @@ import ExamsSection from '../components/ExamsSection.astro';
 import PracticeResults from '../components/home/PracticeResults.astro';
 import HowItWorks from '../components/home/HowItWorks.astro';
 import YearwisePapers from '../components/home/YearwisePapers.astro';
+import LatestCurrentAffairs from '../components/home/LatestCurrentAffairs.astro';
 import Community from '../components/home/Community.astro';
 import { organizationLd, websiteLd } from '../lib/jsonld';
+import { api } from '../lib/api';
 
 // Rendered per request so the exams section shows live paper counts (the API client caches for 5 minutes)
 export const prerender = false;
 Astro.response.headers.set('Cache-Control', 'public, max-age=300');
+
+// Real question bank counts for the stats section; without them the section is left out.
+const FREE_QUESTIONS = 125; // the free plan's allowance, as on /pricing
+let stats = null;
+try {
+  const { exams, total_questions } = await api.examCoverage();
+  const analyses = await Promise.all(exams.map((e) => api.pyqAnalysis(e.code)));
+  const years = exams.flatMap((e) => e.years);
+  const [first, last] = [Math.min(...years), Math.max(...years)];
+  if (total_questions > 0) {
+    stats = {
+      questions: total_questions,
+      papers: exams.reduce((sum, e) => sum + e.papers, 0),
+      subjects: new Set(analyses.flatMap((a) => a.subjects.map((s) => s.name))).size,
+      years: years.length === 0 ? null : first === last ? String(first) : `${first}–${last}`,
+      freeQuestions: FREE_QUESTIONS,
+    };
+  }
+} catch (err) {
+  console.error('home stats: could not load question bank counts', err);
+}
 ---
 
 <BaseLayout
@@ -28,10 +51,16 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=300');
   <HowItWorks />
   <ExamsSection marquee />
   <YearwisePapers />
+  <LatestCurrentAffairs />
   <FeaturesSection />
   <WhySection />
-  <StatsSection client:visible />
+  {stats && <StatsSection client:visible {...stats} />}
   <Testimonials client:visible />
   <Community />
   <CTA client:visible />
 </BaseLayout>
+
+<script>
+  import { initAutoScroll } from '../lib/autoScroll';
+  initAutoScroll();
+</script>

@@ -19,7 +19,6 @@ import {
   fetchCurrentAffairsOn,
   fetchTaggedPyqs,
   addCurrentAffairBookmark,
-  formatStamp,
   removeCurrentAffairBookmark,
   sectionLabel,
 } from '../services/currentAffairsService';
@@ -377,7 +376,6 @@ function ArticleCard({
 }) {
   const { why, rest } = useMemo(() => splitArticle(a.content), [a.content]);
   const source = articleSource(a.content);
-  const path = topicPath(a);
   const [copied, setCopied] = useState(false);
 
   const copyPost = () => {
@@ -393,18 +391,14 @@ function ArticleCard({
 
   return (
     <article className="ca-art" id={`ca-art-${a.id}`}>
-      <div className="ca-agh">{a.topic ? `${a.topic.trim()}${a.subtopic ? ` – ${a.subtopic.trim()}` : ''}` : 'Current Affairs'}</div>
+      <div className="ca-agh">Current Affairs</div>
       <h2 className="ca-at">{a.title}</h2>
       {source && (
         <div className="ca-kick">
           <span className="ca-src">Source: {source}</span>
         </div>
       )}
-      {path && (
-        <div className="ca-amk">
-          <b>Syllabus:</b> <i>{path}</i>
-        </div>
-      )}
+      <SubjectLine a={a} />
       {why && (
         <>
           <h4 className="ca-aq">Why in News?</h4>
@@ -419,9 +413,6 @@ function ArticleCard({
         </div>
       )}
       <div className="ca-meta">
-        {a.topic && <span className="ca-tag">{a.topic.trim()}</span>}
-        {a.subtopic && <span className="ca-tag">{a.subtopic.trim()}</span>}
-        <Published a={a} />
         <button type="button" className="ca-tg" aria-label="Copy as Telegram post" onClick={copyPost}>
           {copied ? 'Copied' : 'Copy post'}
         </button>
@@ -441,10 +432,13 @@ function ArticleCard({
   );
 }
 
-/** "Published 16 Dec 2026, 8:12 PM" (older items have only their creation time). */
-function Published({ a }: { a: CurrentAffairItem }) {
-  const when = formatStamp(a.published_at || a.created_at);
-  return when ? <span className="ca-when">Published {when}</span> : null;
+function SubjectLine({ a }: { a: CurrentAffairItem }) {
+  const subject = a.topic?.trim();
+  return subject ? (
+    <div className="ca-amk">
+      <b>Subject:</b> {subject}
+    </div>
+  ) : null;
 }
 
 /* ── Prelims Facts / Mains Analysis / One-liners (from the uploaded PDFs) ── */
@@ -484,12 +478,11 @@ function PdfCardFrame({
   onToggleSave: () => void;
   children: React.ReactNode;
 }) {
-  const tags = tagPath(a);
   return (
     <article className="ca-art" id={`ca-art-${a.id}`}>
       <div className="ca-agh">
         <span className={`ca-kind k-${a.kind}`}>{sectionLabel(a.kind)}</span>
-        {[a.gs_paper, a.topic?.trim()].filter(Boolean).join(' · ')}
+        {a.gs_paper}
       </div>
       <h2 className="ca-at">{a.title}</h2>
       {a.source && (
@@ -497,16 +490,9 @@ function PdfCardFrame({
           <span className="ca-src">Source: {a.source}</span>
         </div>
       )}
-      {tags && (
-        <div className="ca-amk">
-          <b>Tags:</b> <i>{tags}</i>
-        </div>
-      )}
+      <SubjectLine a={a} />
       {children}
       <div className="ca-meta">
-        {a.subtopic && <span className="ca-tag">{a.subtopic.trim()}</span>}
-        {a.nano_theme && <span className="ca-tag">{a.nano_theme.trim()}</span>}
-        <Published a={a} />
         <button
           type="button"
           className="ca-star"
@@ -653,10 +639,6 @@ function OneLiners({
 }) {
   const [shown, setShown] = useState<Set<number>>(new Set());
   const [all, setAll] = useState(false);
-  const latest = useMemo(
-    () => items.map((a) => a.published_at || a.created_at).filter(Boolean).sort().pop() || null,
-    [items],
-  );
   const groups = useMemo(() => {
     const m = new Map<string, CurrentAffairItem[]>();
     items.forEach((a) => {
@@ -669,7 +651,6 @@ function OneLiners({
   return (
     <div className="ca-ol">
       <div className="ca-olbar">
-        {latest && <span className="ca-when">Published {formatStamp(latest)}</span>}
         <button
           type="button"
           className="ca-chip"
