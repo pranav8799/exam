@@ -102,7 +102,9 @@ async def test_only_the_student_can_download_a_finished_test(monkeypatch):
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
     async with AsyncSession(engine, expire_on_commit=False) as s:
-        users = [User(full_name=n, email=f"{n}@pdf.test", role=UserRole.STUDENT, password_hash=get_password_hash("x")) for n in ("owner", "other")]
+        # Ids no other test file uses: signed-in users are cached by id, and that cache outlives each file's database
+        users = [User(id=i, full_name=n, email=f"{n}@pdf.test", role=UserRole.STUDENT, password_hash=get_password_hash("x"))
+                 for i, n in ((880001, "owner"), (880002, "other"))]
         exam = Exam(code="PDF-1", name="UPSC (2025) - Set A", source_year=2025, exam_type=QuestionSourceType.PYQ, total_questions=1, is_active=True)
         s.add_all([*users, exam])
         await s.commit()
