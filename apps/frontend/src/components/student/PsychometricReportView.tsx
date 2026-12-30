@@ -1,10 +1,8 @@
 import { MarkdownText } from '../common/MarkdownText';
 import React, { useState, useEffect } from 'react';
 import {
-  Brain,
   Zap,
   Target,
-  Clock,
   RotateCcw,
   CheckCircle2,
   XCircle,
@@ -20,7 +18,6 @@ import {
   Activity,
   Layers,
   TrendingUp,
-  ShieldAlert,
   Lightbulb,
   Check,
   Compass,
@@ -351,40 +348,6 @@ export function PsychometricReportView({
     padding: 24,
     border: `1px solid ${isDark ? 'rgba(255, 255, 255, 0.08)' : 'var(--border-color)'}`,
     boxShadow: isDark ? '0 4px 20px rgba(0,0,0,0.2)' : '0 2px 8px rgba(0,0,0,0.03)',
-  };
-
-  // Helper for dynamic badge styling
-  const getBadgeStyle = (rawStatus: string): { bg: string; color: string; border: string; label: string } => {
-    const s = (rawStatus || '').toUpperCase();
-    const cleanLabel = (rawStatus || '').replace(/_/g, ' ');
-
-    if (s.includes('UNATTEMPTED')) {
-      return { bg: 'rgba(148, 163, 184, 0.15)', color: 'var(--text-muted)', border: 'rgba(148, 163, 184, 0.35)', label: 'Unattempted' };
-    }
-
-    if (
-      s.includes('EXCEPTIONAL') ||
-      s.includes('ELITE') ||
-      s.includes('SUPERIOR') ||
-      s.includes('OPTIMAL') ||
-      s.includes('HIGH_COMPETENCE') ||
-      s.includes('STRONG')
-    ) {
-      return { bg: 'rgba(16, 185, 129, 0.15)', color: '#3A8B53', border: 'rgba(16, 185, 129, 0.35)', label: cleanLabel || 'High Competence' };
-    }
-    if (s.includes('HIGH') || s.includes('HEALTHY') || s.includes('CONTROLLED') || s.includes('CONSTRUCTIVE')) {
-      return { bg: 'rgba(var(--primary-red-rgb), 0.15)', color: 'var(--primary-red)', border: 'rgba(var(--primary-red-rgb), 0.35)', label: cleanLabel || 'Controlled & Solid' };
-    }
-    if (s.includes('COMPETITIVE') || s.includes('COMPETENT') || s.includes('STABLE') || s.includes('BALANCED')) {
-      return { bg: 'rgba(99, 102, 241, 0.15)', color: '#6366f1', border: 'rgba(99, 102, 241, 0.35)', label: cleanLabel || 'Competitive' };
-    }
-    if (s.includes('MODERATE') || s.includes('REVISION_RECOMMENDED') || s.includes('MILD')) {
-      return { bg: 'rgba(245, 158, 11, 0.15)', color: '#d97706', border: 'rgba(245, 158, 11, 0.35)', label: cleanLabel || 'Moderate' };
-    }
-    if (s.includes('VULNERABLE') || s.includes('ELEVATED') || s.includes('FOUNDATIONAL')) {
-      return { bg: 'rgba(249, 115, 22, 0.15)', color: '#ea580c', border: 'rgba(249, 115, 22, 0.35)', label: cleanLabel || 'Needs Focus' };
-    }
-    return { bg: 'rgba(var(--primary-red-rgb), 0.15)', color: '#dc2626', border: 'rgba(var(--primary-red-rgb), 0.35)', label: cleanLabel || 'Urgent Revision' };
   };
 
   // Merge question items
@@ -1162,11 +1125,7 @@ export function PsychometricReportView({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              {hasAiInsight ? (
-                <div style={{ padding: 8, backgroundColor: 'var(--status-success-bg)', color: '#059669' }}>
-                  
-                </div>
-              ) : (
+              {!hasAiInsight && (
                 <div style={{ padding: 8, backgroundColor: '#FDE68A', color: '#D97706' }}>
                   <Loader2 size={22} className="animate-spin" />
                 </div>
@@ -1174,8 +1133,8 @@ export function PsychometricReportView({
               <div>
                 <div style={{ fontSize: 14, fontWeight: 800, color: hasAiInsight ? '#065F46' : '#92400E' }}>
                   {hasAiInsight
-                    ? (isCumulative ? '✨ Longitudinal Strategic Diagnostic: Ready & Synthesized' : '✨ Cognitive Diagnostic & Revision Plan: Ready')
-                    : '⏳ Mentorship Engine: Synthesizing Cognitive Insights & Tasks...'}
+                    ? (isCumulative ? 'Longitudinal Strategic Diagnostic: Ready & Synthesized' : 'Cognitive Diagnostic & Revision Plan: Ready')
+                    : 'Mentorship Engine: Synthesizing Cognitive Insights & Tasks...'}
                 </div>
                 <div style={{ fontSize: 12.5, color: hasAiInsight ? '#047857' : 'var(--status-warning)' }}>
                   {hasAiInsight
@@ -1216,16 +1175,6 @@ export function PsychometricReportView({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-              <div
-                style={{
-                  padding: 10,
-                  borderRadius: 'var(--radius)',
-                  backgroundColor: 'rgba(var(--primary-red-rgb), 0.2)',
-                  color: 'var(--primary-red)',
-                }}
-              >
-                <Brain size={24} />
-              </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <h3
@@ -1327,7 +1276,7 @@ export function PsychometricReportView({
                     letterSpacing: '0.5px',
                   }}
                 >
-                  🎯 Executive Summary & UPSC Benchmark Verdict
+                  Executive Summary & UPSC Benchmark Verdict
                 </div>
                 <div
                   style={{
@@ -1379,7 +1328,7 @@ export function PsychometricReportView({
                       gap: 6,
                     }}
                   >
-                    <CheckCircle2 size={18} /> Tactical Strengths Observed
+                    Tactical Strengths Observed
                   </div>
                   <ul
                     style={{
@@ -1419,7 +1368,7 @@ export function PsychometricReportView({
                       gap: 6,
                     }}
                   >
-                    <AlertTriangle size={18} /> Critical Vulnerabilities & Traps
+                    Critical Vulnerabilities & Traps
                   </div>
                   <ul
                     style={{
@@ -1469,7 +1418,7 @@ export function PsychometricReportView({
                       gap: 6,
                     }}
                   >
-                    <Clock size={16} /> Pacing & Unattempted Questions Diagnosis
+                    Pacing & Unattempted Questions Diagnosis
                   </div>
                   <div
                     style={{
@@ -1503,7 +1452,7 @@ export function PsychometricReportView({
                       gap: 6,
                     }}
                   >
-                    <ShieldAlert size={16} /> Distractor & Option Revision Critique
+                    Distractor & Option Revision Critique
                   </div>
                   <div
                     style={{
@@ -1533,7 +1482,7 @@ export function PsychometricReportView({
                     lineHeight: 1.5,
                   }}
                 >
-                  💡 Mentor's Guidance: "{closingAdvice}"
+                  Mentor's Guidance: "{closingAdvice}"
                 </div>
               )}
             </div>
@@ -1595,7 +1544,7 @@ export function PsychometricReportView({
                             color: isDark ? 'var(--bg-card)' : 'var(--deep-navy)',
                           }}
                         >
-                          Mentor-Recommended Study Plan Tasks ({rawTasksList.length} Action Items)
+                          What to Study Next
                         </h3>
                         <span
                           style={{
@@ -1607,11 +1556,11 @@ export function PsychometricReportView({
                             color: 'var(--primary-red)',
                           }}
                         >
-                          {rawTasksList.length} Priorities
+                          {rawTasksList.length} {rawTasksList.length === 1 ? 'task' : 'tasks'}
                         </span>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                        Targeted study interventions generated from your test errors. Click to add or remove from your personal study planner.
+                        Topics to revise, based on the mistakes in your test. Add the ones you want to your study planner.
                       </div>
                     </div>
                   </div>
@@ -2546,7 +2495,8 @@ export function PsychometricReportView({
                               gap: 16,
                             }}
                           >
-                            {/* Per-Question 12-Matrix Diagnostic Badges */}
+                            {/* Question type and the student's own confidence */}
+                            {(qTypeTag || q.confidence_level) && (
                             <div
                               style={{
                                 display: 'grid',
@@ -2580,7 +2530,7 @@ export function PsychometricReportView({
                                 </div>
                               )}
 
-                              {/* 0. Self-reported confidence vs outcome */}
+                              {/* Self-reported confidence vs outcome */}
                               {q.confidence_level && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                                   <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>🎯 Your confidence</span>
@@ -2607,98 +2557,8 @@ export function PsychometricReportView({
                                   </div>
                                 </div>
                               )}
-
-                              {/* 1. Time Score & Pacing */}
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>⏱️ Time Score & Pacing</span>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  {(() => {
-                                    const pBadge = q.pacing_efficiency || q.time_window || 'OPTIMAL';
-                                    const b = getBadgeStyle(pBadge);
-                                    const speedIdx = q.time_efficiency_score || Math.round(((q.expected_time_seconds || 60) / Math.max(1, q.time_taken_seconds || 60)) * 100);
-                                    return (
-                                      <>
-                                        <span style={{ padding: '2px 8px', borderRadius: 'var(--radius)', fontSize: 11, fontWeight: 800, backgroundColor: b.bg, color: b.color, border: `1px solid ${b.border}` }}>
-                                          {q.pacing_efficiency || b.label}
-                                        </span>
-                                        <span style={{ fontSize: 11.5, fontWeight: 700, color: isDark ? 'var(--border-color)' : 'var(--text-secondary)' }}>
-                                          {q.time_taken_seconds || 60}s / {q.expected_time_seconds || 60}s ({speedIdx}% Speed)
-                                        </span>
-                                      </>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-
-                              {/* 2. FSRS Topic Retention & Memory */}
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>🧠 FSRS Concept Memory</span>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span style={{ padding: '2px 8px', borderRadius: 'var(--radius)', fontSize: 11, fontWeight: 800, backgroundColor: 'rgba(16,185,129,0.15)', color: '#3A8B53', border: '1px solid rgba(16,185,129,0.35)' }}>
-                                    {q.fsrs_retention_pct || 75}% Retention
-                                  </span>
-                                  <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                                    Stability: <strong>{q.fsrs_stability_days ? `${q.fsrs_stability_days} Days` : '3.0 Days'}</strong>
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* 3. OSRI (Answer Revision Safety) */}
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>🔄 OSRI Answer Revision</span>
-                                <div>
-                                  {(() => {
-                                    const isSwitched = q.is_option_switched;
-                                    const osriStatus = q.osri_status || (isSwitched ? (state.isCorr ? 'Rewarding Switch (+2.67 Marks)' : 'Costly Second-Guess (-2.67 Marks)') : 'Initial Selection Retained');
-                                    const isPositive = osriStatus.includes('Rewarding');
-                                    const isNegative = osriStatus.includes('Costly');
-                                    return (
-                                      <span
-                                        style={{
-                                          padding: '2px 8px',
-                                          borderRadius: 'var(--radius)',
-                                          fontSize: 11,
-                                          fontWeight: 800,
-                                          backgroundColor: isPositive
-                                            ? 'rgba(16,185,129,0.15)'
-                                            : isNegative
-                                              ? 'rgba(var(--primary-red-rgb), 0.15)'
-                                              : isDark
-                                                ? 'rgba(255,255,255,0.06)'
-                                                : 'var(--border-color)',
-                                          color: isPositive ? '#3A8B53' : isNegative ? 'var(--primary-red)' : 'var(--text-muted)',
-                                          border: isPositive
-                                            ? '1px solid rgba(16,185,129,0.35)'
-                                            : isNegative
-                                              ? '1px solid rgba(var(--primary-red-rgb), 0.35)'
-                                              : '1px solid transparent',
-                                        }}
-                                      >
-                                        {osriStatus}
-                                      </span>
-                                    );
-                                  })()}
-                                </div>
-                              </div>
-
-                              {/* 5. Distractor Trap Classification */}
-                              {q.distractor_classification || q.closeness_classification ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>🎯 Distractor Trap Analysis</span>
-                                  <div>
-                                    {(() => {
-                                      const dClass = q.distractor_classification || q.closeness_classification;
-                                      const b = getBadgeStyle(dClass.includes('Near') || dClass.includes('High') ? 'VULNERABLE' : 'COMPETENT');
-                                      return (
-                                        <span style={{ padding: '2px 8px', borderRadius: 'var(--radius)', fontSize: 11, fontWeight: 800, backgroundColor: b.bg, color: b.color, border: `1px solid ${b.border}` }}>
-                                          {formatEnum(dClass)}
-                                        </span>
-                                      );
-                                    })()}
-                                  </div>
-                                </div>
-                              ) : null}
                             </div>
+                            )}
 
                             {/* Question Statement */}
                             {q.question_text && (

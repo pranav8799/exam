@@ -7,6 +7,7 @@ import { SpeedNegativeTrends } from '../components/student/SpeedNegativeTrends';
 import { Ico } from '../components/common/Icons';
 import {
   getPsychometricReportJson,
+  downloadAttemptReportPdf,
   listCandidateAttempts,
   getAttemptEvaluationStatus,
   pollAttemptReportUntilReady,
@@ -15,7 +16,7 @@ import {
   AttemptHistoryItem,
 } from '../services/examService';
 import { PsychometricReport } from '../types/exam';
-import { Loader2, RefreshCw, AlertCircle, BarChart3 } from 'lucide-react';
+import { Download, Loader2, RefreshCw, AlertCircle, BarChart3 } from 'lucide-react';
 import { useMinimumLoadingTime } from '../hooks/useMinimumLoadingTime';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { PerformanceAnalyticsSkeleton } from '../components/student/PerformanceAnalyticsSkeleton';
@@ -40,6 +41,21 @@ const headerSectionStyle: React.CSSProperties = {
   gap: 20,
 };
 
+
+const downloadBtnStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 8,
+  minHeight: 44,
+  padding: '0 18px',
+  border: 'none',
+  borderRadius: 'var(--radius)',
+  backgroundColor: 'var(--primary-red)',
+  color: '#fff',
+  fontSize: 14,
+  fontWeight: 700,
+};
 
 const hasAiWrapperStyle: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4 };
 
@@ -584,6 +600,27 @@ export function AnalyticsPage() {
     };
   }, [selectedAttemptId, reloadTrigger]);
 
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  // One test's full report only: the all-exams page has no PDF, and a locked report has no analysis to download
+  const canDownload =
+    Boolean(report) && !isLoading && !isEvaluating && Boolean(selectedAttemptId) &&
+    selectedAttemptId !== 'CUMULATIVE_ALL' && !(report as any)?.analysis_locked;
+
+  useEffect(() => setDownloadError(null), [selectedAttemptId]);
+
+  const handleDownloadReport = async () => {
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      await downloadAttemptReportPdf(selectedAttemptId);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Could not download the report. Please try again.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   return (
     <StudentLayout pageTitle="Deep Analytics">
       {/* Header */}
@@ -642,6 +679,22 @@ export function AnalyticsPage() {
             </div>
           )}
         </div>
+        {canDownload && (
+          <div style={{ width: isMobile ? '100%' : 'auto' }}>
+            <button
+              type="button"
+              onClick={handleDownloadReport}
+              disabled={isDownloading}
+              style={{ ...downloadBtnStyle, width: isMobile ? '100%' : 'auto', opacity: isDownloading ? 0.7 : 1, cursor: isDownloading ? 'wait' : 'pointer' }}
+            >
+              {isDownloading ? <Loader2 size={17} className="animate-spin" /> : <Download size={17} />}
+              {isDownloading ? 'Preparing PDF…' : 'Download report'}
+            </button>
+            {downloadError && (
+              <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, color: '#DC2626', maxWidth: 260 }}>{downloadError}</p>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Per-Exam Attempt Switcher */}

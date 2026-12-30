@@ -234,6 +234,28 @@ export async function getPsychometricReportJson(attemptId: number | string): Pro
   return data;
 }
 
+/** Download an attempt's report as a PDF file. */
+export async function downloadAttemptReportPdf(attemptId: number | string): Promise<void> {
+  const response = await guardedFetch(`${API_BASE_URL}/analytics/reports/attempts/${encodeURIComponent(attemptId)}/pdf`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+  });
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail;
+    throw new Error((typeof detail === 'string' ? detail : detail?.message) || 'Could not download the report. Please try again.');
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'test-report.pdf';
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Safari needs the address to stay valid until the save has started
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 export interface ExamItem {
   id: number | string;
   code: string;

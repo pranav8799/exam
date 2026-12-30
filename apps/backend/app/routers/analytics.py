@@ -261,6 +261,26 @@ async def get_attempt_report_markdown(
     return await service.get_psychometric_report_markdown(attempt_id=aid_int)
 
 
+@router.get("/reports/attempts/{attempt_id}/pdf", summary="Download an attempt's report as a PDF")
+async def get_attempt_report_pdf(
+    attempt_id: int | str,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user),
+):
+    """The student's own test report as a PDF. Like the other analysis reports, it locks with the free plan."""
+    import re
+
+    aid_int = await _owned_attempt_id(session, current_user, attempt_id)
+    await _deny_analysis_on_free_plan(session, current_user)
+    pdf, exam_name = await AnalyticsService(session).get_attempt_report_pdf(attempt_id=aid_int)
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", exam_name).strip("-")[:80] or "test"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{slug}-report.pdf"', "Cache-Control": "private, no-store"},
+    )
+
+
 @router.post("/activity", response_model=StudyActivityOut)
 async def create_study_activity(
     activity_in: StudyActivityCreate,

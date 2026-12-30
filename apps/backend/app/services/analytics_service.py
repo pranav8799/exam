@@ -276,6 +276,38 @@ class AnalyticsService:
             )
             raise HTTPException(status_code=500, detail=str(exc))
 
+    async def get_attempt_report_pdf(self, attempt_id: int) -> tuple[bytes, str]:
+        """The attempt's report as a PDF, and the exam's name for the file. Uses the report the analytics page shows."""
+        import json
+        from app.formatters.report_pdf_formatter import format_report_to_pdf
+        from app.services.scoring import question_marks
+
+        not_ready = HTTPException(status_code=409, detail="Your report isn't ready yet. Please try again in a moment.")
+        attempt = await self.session.get(ExamAttempt, attempt_id)
+        # Never for a test still being taken: the PDF lists the correct answers
+        if not attempt or attempt.status not in (AttemptStatus.SUBMITTED, AttemptStatus.EVALUATED):
+            raise not_ready
+        exam_id, user_id, taken_on = attempt.exam_id, attempt.user_id, attempt.submitted_at or attempt.started_at
+        report = json.loads((await self.get_psychometric_report_json(attempt_id=attempt_id)).body or b"{}")
+        ids = {int(q["question_id"]) for q in report.get("part_1_per_question_analysis") or [] if str(q.get("question_id")).isdigit()}
+        rows = (await self.session.exec(
+            select(Question.id, Question.marks, Question.negative_marks).where(col(Question.id).in_(ids))
+        )).all()
+        exam = await self.session.get(Exam, exam_id)
+        user = await self.session.get(User, user_id)
+        name = exam.name if exam else "Test"
+        if taken_on:
+            taken_on = (taken_on if taken_on.tzinfo else taken_on.replace(tzinfo=timezone.utc)).astimezone(timezone(timedelta(hours=5, minutes=30)))
+        try:
+            # Drawing a long paper takes a moment; keep other requests moving
+            pdf = await asyncio.to_thread(
+                format_report_to_pdf, report, name, (user.full_name if user else "") or "", taken_on,
+                {qid: question_marks(pos, neg) for qid, pos, neg in rows},
+            )
+        except ValueError:
+            raise not_ready
+        return pdf, name
+
     async def get_attempt_question_report(
         self,
         attempt_id: int,
