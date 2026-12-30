@@ -3,8 +3,8 @@ import pytest
 
 from app.db.models.enums import LanguageCode as L
 from app.pipeline.language_paper import EnglishQuestion, check_against_english, read_language_paper
-from app.pipeline.rich_format import format_lines
-from app.pipeline.rich_pdf_text import RichLine, RichPage, _build_lines, _Char, _take_tables
+from app.pipeline.rich_format import drop_running_lines, format_lines
+from app.pipeline.rich_pdf_text import RichPage, _build_lines, _Char, _take_tables, _without_lone_rows
 from app.pipeline import language_paper
 from app.scripts import repair_language_tables as script
 from app.services import language_pdf_service as service
@@ -30,9 +30,9 @@ def _grid(rows, top=100.0, step=20.0):
     return (COLUMNS[0], top, COLUMNS[-1], top + step * len(rows)), cells
 
 
-def _drawn(rows, top=100.0):
+def _drawn(rows, top=100.0, shift=0.0):
     """PDFium's lines for a table: each row is one line with a gap between the cells."""
-    return [[c for j, text in enumerate(row) for c in _chars(text, COLUMNS[j] + 4, top + 20 * i + 14)] for i, row in enumerate(rows)]
+    return [[c for j, text in enumerate(row) for c in _chars(text, COLUMNS[j] + shift + 4, top + 20 * i + 14)] for i, row in enumerate(rows)]
 
 
 def _read(lines, *grids):
@@ -93,13 +93,67 @@ def test_table_stays_in_the_question_and_options_are_untouched(pdf):
     assert record.options["A"] == "विकल्प एक" and record.answer_label == "B"
 
 
-def test_table_over_a_page_break_has_one_header(monkeypatch):
-    question, table = _question(1), _table_lines()
-    second = _table_lines("| C. | स्तंभ | ३. | बेसनगर |\n|---|---|---|---|\n| D. | मंदिर | ४. | भीतरगांव |")
-    pages = [RichPage(1, HEIGHT, [question[0], *table]), RichPage(2, HEIGHT, [*second, *question[1:]])]
-    monkeypatch.setattr(language_paper, "read_rich_pages", lambda path, tables=False: pages)
-    stem = read_language_paper("x.pdf", "Hindi").records[0].stem
-    assert stem.endswith(TABLE + "\n| C. | स्तंभ | ३. | बेसनगर |\n| D. | मंदिर | ४. | भीतरगांव |")
+MORE = [("C.", "स्तंभ", "३.", "बेसनगर"), ("D.", "मंदिर", "४.", "भीतरगांव")]
+WHOLE = TABLE + "\n| C. | स्तंभ | ३. | बेसनगर |\n| D. | मंदिर | ४. | भीतरगांव |"
+
+
+# The heading alone: its cells span two columns each, and no line below shows them
+HEADING = ((50.0, 100.0, 450.0, 120.0), [[(50.0, 100.0, 250.0, 120.0), (250.0, 100.0, 450.0, 120.0)]])
+
+
+def _body_grid(rows, top=40.0, step=20.0, shift=0.0):
+    cells = [[(COLUMNS[j] + shift, top + step * i, COLUMNS[j + 1] + shift, top + step * (i + 1)) for j in range(4)]
+             for i in range(len(rows))]
+    return (COLUMNS[0] + shift, top, COLUMNS[-1] + shift, top + step * len(rows)), cells
+
+
+def _stem(monkeypatch, *pages, between=()):
+    """The stem of question 1 with its table drawn over several pages, (rows, grid) on each."""
+    question = _question(1)
+    read = [RichPage(n + 1, HEIGHT, _read(_drawn(rows, grid[0][1], grid[0][0] - COLUMNS[0]), grid))
+            for n, (rows, grid) in enumerate(pages)]
+    read[0].lines.insert(0, question[0])
+    read[1].lines[:0] = between
+    read[-1].lines += question[1:]
+    monkeypatch.setattr(language_paper, "read_rich_pages", lambda path, tables=False: read)
+    record = read_language_paper("x.pdf", "Hindi").records[0]
+    assert record.options["A"] == "विकल्प एक" and record.answer_label == "B"
+    return record.stem
+
+
+@pytest.mark.parametrize("pieces", [
+    [(ROWS, _grid(ROWS)), (MORE, _body_grid(MORE))],
+    [(ROWS + MORE[:1], _grid(ROWS + MORE[:1])), (MORE[1:], _body_grid(MORE[1:]))],  # one row left over
+    [(ROWS[:1], HEADING), (ROWS[1:] + MORE, _body_grid(ROWS[1:] + MORE))],  # only the heading fits
+    [(ROWS, _grid(ROWS)), (MORE[:1], _body_grid(MORE[:1])), (MORE[1:], _body_grid(MORE[1:]))],
+    [(ROWS, _grid(ROWS)), (ROWS[:1] + MORE, _grid(ROWS[:1] + MORE))],  # the heading is printed again
+    [(ROWS, _grid(ROWS)), (MORE, _body_grid(MORE, shift=20.0))],  # facing pages with other margins
+])
+def test_table_over_a_page_break_is_one_table(monkeypatch, pieces):
+    assert _stem(monkeypatch, *pieces).endswith(WHOLE)
+
+
+def test_a_row_left_over_with_an_empty_cell_keeps_its_columns(monkeypatch):
+    row = [("", "", "३.", "बेसनगर")]
+    assert _stem(monkeypatch, (ROWS, _grid(ROWS)), (row, _body_grid(row))).endswith(TABLE + "\n|  |  | ३. | बेसनगर |")
+
+
+def test_a_single_row_that_continues_no_table_stays_plain_text(monkeypatch):
+    stem = _stem(monkeypatch, (ROWS, _grid(ROWS)), (MORE[:1], _body_grid(MORE[:1])), between=[_line("कूट से चुनिए")])
+    assert TABLE in stem and stem.replace("\n", " ").endswith("कूट से चुनिए C.स्तंभ३.बेसनगर")
+
+
+def test_only_single_rows_with_the_columns_of_the_table_beside_them_are_candidates():
+    table, row, box = _grid(ROWS), _body_grid(MORE[:1]), ((50.0, 40.0, 450.0, 60.0), [[(50.0, 40, 53.0, 60), (53.0, 40, 450.0, 60)]])
+    assert _without_lone_rows([row], [table], []) == [row] and _without_lone_rows([row], [], [table]) == [row]
+    assert _without_lone_rows([row], [], []) == [] and _without_lone_rows([box], [table], [table]) == []
+    assert _without_lone_rows([table, row], [table], []) == [table]
+
+
+def test_the_date_and_address_chrome_prints_do_not_cut_a_table():
+    pages = [RichPage(n, HEIGHT, [_line(f"मजकूर {word}"), _line("12/31/26, 1:28 AM"), _line(f"file:///paper.html {n}/4")])
+             for n, word in enumerate(("एक", "दो", "तीन", "चार"), 1)]
+    assert [[l.text for l in p.lines] for p in drop_running_lines(pages)] == [[f"मजकूर {w}"] for w in ("एक", "दो", "तीन", "चार")]
 
 
 def test_table_in_an_explanation_stands_apart_from_the_text():
@@ -157,3 +211,29 @@ async def test_one_unreadable_pdf_does_not_stop_the_repair(exam_id, pdf, capsys)
     pdf([_line("scan")])
     assert await script.main(apply=True, session_factory=_session) == 1
     assert "FAILED, nothing changed" in capsys.readouterr().out
+
+
+@pytest.mark.anyio
+async def test_repair_adds_a_lost_row_and_clears_its_warning(exam_id, pdf):  # noqa: F811
+    from sqlmodel import select
+    from app.db.models.question import QuestionTranslation
+
+    async def rows_warned():
+        async with _session() as s:
+            report = next(l for l in await service.import_status(s, exam_id) if l["code"] == "hi")["report"]
+        return [i["question"] for i in report["issues"] if "table" in i["message"]]
+
+    async with _session() as s:
+        for row in (await s.exec(select(QuestionTranslation).where(QuestionTranslation.language == L.ENGLISH))).all():
+            row.question_text += "\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"
+            s.add(row)
+        await s.commit()
+    short = _table_lines(TABLE.rsplit("\n", 1)[0]) + [_line("B. स्तूप २. कार्ले")]
+    pdf(_with_table(1, short), _with_table(2, short))
+    await _import(exam_id)
+    assert await rows_warned() == [1, 2]
+    pdf(_with_table(1), _with_table(2, short))
+    result = await service.repair_tables(exam_id, "hi", apply=True, session_factory=_session)
+    assert result == {"repaired": [1], "different_words": []}
+    stems, _, _ = await _texts(L.HINDI)
+    assert stems[0].endswith(TABLE) and await rows_warned() == [2]

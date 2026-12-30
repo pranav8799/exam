@@ -1,7 +1,8 @@
 """
-Puts back the tables of Hindi and Marathi papers that were imported before the reader kept tables.
+Puts back tables of Hindi and Marathi papers that an earlier version of the reader lost.
 
-Those imports saved each table row as a plain line. This reads the stored PDFs again and rewrites a
+Papers imported before 29 Dec 2026 have each table row as a plain line; before 31 Dec 2026, a single row
+printed on the next page was left out of its table. This reads the stored PDFs again and rewrites a
 question (or explanation) only when it differs from the PDF in layout alone: text an admin has
 corrected in review is listed and left as it is. English text, options and answers are never touched.
 
@@ -10,7 +11,7 @@ Usage:
   python -m app.scripts.repair_language_tables --exam-id 194   # one paper
   python -m app.scripts.repair_language_tables --apply         # saves the changes
 
-Running it twice is harmless: a repaired question already has its table.
+Running it twice is harmless: a repaired question already has its whole table.
 """
 import argparse
 import asyncio

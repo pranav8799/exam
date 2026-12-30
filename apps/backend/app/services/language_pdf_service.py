@@ -35,6 +35,7 @@ from app.db.models.exam_activity import ExamActivityLog
 from app.db.models.explanation import QuestionExplanation
 from app.db.models.pipeline_run import PipelineRun
 from app.pipeline.language_paper import (
+    TABLE_ISSUES,
     EnglishQuestion,
     LanguagePaperError,
     check_against_english,
@@ -343,7 +344,7 @@ def _words(text: Optional[str]) -> str:
 
 
 async def repair_tables(exam_id: int, code: str, apply: bool = False, session_factory=None) -> Dict[str, List[int]]:
-    """Puts back the tables of a paper imported before the reader kept them, from its stored PDF.
+    """Puts back tables, or rows of them, that an earlier version of the reader lost, from the stored PDF.
 
     A question is rewritten only when its saved words are exactly the PDF's, so an admin's corrections
     stay. Returns question numbers: {"repaired": [...], "different_words": [...]}; without `apply`
@@ -383,7 +384,7 @@ async def repair_tables(exam_id: int, code: str, apply: bool = False, session_fa
         for rows, column, source in ((stems, "question_text", "stem"), (explanations, "detailed_solution", "solution_text")):
             for row in rows:
                 text, saved = getattr(with_tables[ids[row.question_id]], source), getattr(row, column)
-                if not table_rows(text) or not saved or table_rows(saved):
+                if not table_rows(text) or not saved or table_rows(saved) == table_rows(text):
                     continue
                 if _words(text) != _words(saved):
                     different.add(row.question_id)
@@ -393,6 +394,7 @@ async def repair_tables(exam_id: int, code: str, apply: bool = False, session_fa
                     setattr(row, column, text)
                     session.add(row)
         if apply and changed:
+            await _clear_table_issues(session, exam_id, code, {ids[q] for q in changed})
             await session.commit()
             await _forget_cached_text(exam_id, sorted(changed), language)
     result["repaired"] = sorted(ids[q] for q in changed)
@@ -402,6 +404,19 @@ async def repair_tables(exam_id: int, code: str, apply: bool = False, session_fa
         await activity.record("LANGUAGE_TABLES_REPAIRED", stage="translation", status=activity.SUCCESS, message=message,
                               exam_id=exam_id, details={"language": code, **result}, session_factory=session_factory)
     return result
+
+
+async def _clear_table_issues(session: AsyncSession, exam_id: int, code: str, numbers: set) -> None:
+    """Takes the lost tables of the repaired questions off the list shown in review (the last import's report)."""
+    logs = (await session.exec(select(ExamActivityLog).where(
+        ExamActivityLog.exam_id == exam_id, ExamActivityLog.action == IMPORTED_ACTION,
+    ).order_by(col(ExamActivityLog.created_at).desc(), col(ExamActivityLog.id).desc()).limit(20))).all()
+    log = next((l for l in logs if (l.details or {}).get("language") == code), None)
+    if log:
+        issues = [i for i in log.details.get("issues", [])
+                  if not (i["question"] in numbers and i["message"].startswith(TABLE_ISSUES))]
+        log.details = {**log.details, "issues": issues}
+        session.add(log)
 
 
 async def _forget_cached_text(exam_id: int, question_ids: List[int], language: LanguageCode) -> None:

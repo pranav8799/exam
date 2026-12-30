@@ -3,6 +3,8 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 from app.pipeline.docling_ocr_extractor import (
     DoclingOcrExtractor,
     detect_page_furniture,
@@ -210,6 +212,61 @@ def test_table_split_across_pages_is_one_table_and_one_asset(monkeypatch):
     q33 = parse_question_block(split_into_question_blocks(md)[0], [], tables)
     assert table in q33.stem and q33.stem.count("|---|") == 1
     assert [t["markdown"] for t in q33.tables] == [table]
+
+
+def _layout(monkeypatch, *pages):
+    """The markdown of pages given as (lines, table rows, first line of the table), 20 points per line and row."""
+    class Table:
+        def __init__(self, rows, top):
+            self.data, self.bbox = rows, (50, top, 500, top + 20 * len(rows))
+            self.rows = [types.SimpleNamespace(cells=[(50, top + 20 * i, 350, top + 20 * i + 20), (350, top + 20 * i, 500, top + 20 * i + 20)])
+                         for i in range(len(rows))]
+
+        def extract(self):
+            return self.data
+
+    read = []
+    for texts, rows, at in pages:
+        places = list(range(at)) + list(range(at + len(rows), at + len(rows) + len(texts) - at))
+        lines = [{"text": t, "top": 20 * p + 5, "bottom": 20 * p + 15, "x0": 50, "x1": 500, "chars": []} for t, p in zip(texts, places)]
+        read.append(types.SimpleNamespace(extract_text_lines=lambda return_chars=True, lines=lines: lines, images=[],
+                                          find_tables=lambda rows=rows, at=at: [Table(rows, 20 * at)] if rows else []))
+
+    class Pdf:
+        pages = read
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *exc: False
+
+    monkeypatch.setitem(sys.modules, "pdfplumber", types.SimpleNamespace(open=lambda _path: Pdf()))
+    md, _, tables = extract_digital_layout("split.pdf", [""] * len(read))
+    return md, [t["markdown"] for t in tables]
+
+
+ROWS = [["List-I", "List-II"], ["(a) Lapse", "1. Curzon"], ["(b) Partition", "2. Clive"], ["(c) Reforms", "3. Bentinck"]]
+WHOLE = "| List-I | List-II |\n|---|---|\n| (a) Lapse | 1. Curzon |\n| (b) Partition | 2. Clive |\n| (c) Reforms | 3. Bentinck |"
+
+
+@pytest.mark.parametrize("cut", [1, 2, 3])
+@pytest.mark.parametrize("repeated", [[], ROWS[:1]])
+def test_a_table_row_alone_on_a_page_stays_in_its_table(monkeypatch, cut, repeated):
+    _, tables = _layout(
+        monkeypatch,
+        (["Q1. Match:", "12/31/26 page 1/2"], ROWS[:cut], 1),
+        (["(A) a-1", "(B) a-2", "12/31/26 page 2/2"], repeated + ROWS[cut:], 0),
+    )
+    assert tables == [WHOLE]
+
+
+def test_a_row_alone_with_an_empty_cell_keeps_its_column(monkeypatch):
+    _, tables = _layout(monkeypatch, (["Q1. Match:"], ROWS, 1), (["(A) a-1"], [["", "4. Dalhousie"]], 0))
+    assert tables == [WHOLE + "\n|  | 4. Dalhousie |"]
+
+
+def test_a_box_of_one_row_that_continues_no_table_stays_text(monkeypatch):
+    md, tables = _layout(monkeypatch, (["Q1. Match:"], ROWS, 1), (["Codes:", "(A) a-1"], [["Tip", "Read both"]], 1))
+    assert tables == [WHOLE] and "| Tip" not in md
+    md, tables = _layout(monkeypatch, (["Q1. What?"], [["", "Answer: (A)"]], 1), (["More"], [["", "Because"]], 0))
+    assert tables == [] and "|" not in md
 
 
 def test_undecoded_winansi_bullets_become_solution_bullets():

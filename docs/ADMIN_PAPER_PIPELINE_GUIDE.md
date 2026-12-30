@@ -111,6 +111,7 @@ added shows in English.
   by themselves. Or add them later from the paper's page in **Question & Solution QA**.
 - Each PDF is matched to the English questions by question number and option letter, and checked against
   them. The paper's page shows how many questions got their text and lists the ones **to check**.
+- A table that runs over a page break is one table, also when only one row is left for the next page. This works in all three languages.
 - Tables drawn with lines (match the list) stay tables, as in English. If one is lost, the question is listed
   **to check**.
 - **Replace PDF** reads a corrected PDF and overwrites the language's text.
@@ -314,6 +315,7 @@ Examples:
 | `Language pdf failed` | The Hindi or Marathi PDF couldn't be matched to the English questions | Read the message, fix the PDF, upload it again. |
 | Hindi/Marathi students see English | That text wasn't added | Upload the paper's Hindi or Marathi PDF, or type the text in review. |
 | A table shows as plain lines in Hindi or Marathi | The paper was imported before 29 Dec 2026, or the PDF's table has no lines | A developer runs the table repair (section 9); it keeps corrections made in review. Or upload the PDF again, which overwrites them. |
+| The last row of a table shows as plain text below it | The paper was imported before 31 Dec 2026 and that row was printed on the next page of the PDF | The same table repair, or correct the question in review (edit the question in that language). |
 | Something failed and you don't know where | | **Logs**, **Errors**, last 24 hours. |
 
 ---

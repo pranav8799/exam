@@ -19,10 +19,11 @@ import re
 import statistics
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.config.logger import setup_logger
 from app.pipeline import devanagari_glyphs
+from app.pipeline.table_parts import clean_row, column_edges, is_table, map_columns, without_repeated_header
 
 logger = setup_logger("RichPdfText")
 
@@ -36,6 +37,14 @@ _QUESTION_START = re.compile(r"^(?:Q\s*\.?|प्रश्न|प्र\.?)\s*[0
 
 
 @dataclass
+class TableGrid:
+    """A drawn table, or the piece of one that is on this page."""
+    edges: List[float]  # see column_edges()
+    rows: List[List[str]]
+    loose: List["RichLine"] = field(default_factory=list)  # a single row's own lines, used when no table continues it
+
+
+@dataclass
 class RichLine:
     text: str
     bold: List[bool]
@@ -44,6 +53,7 @@ class RichLine:
     size: float
     bullet: bool = False
     table: bool = False  # a whole row of a drawn table, already written as markdown ("| a | b |")
+    grid: Optional[TableGrid] = None  # the table the row belongs to
 
     @property
     def x0(self) -> float:
@@ -184,15 +194,46 @@ def _table_grids(plumber_page) -> List[Tuple[Tuple[float, ...], List[List[Any]]]
     for table in plumber_page.find_tables():
         rows = [row.cells for row in table.rows]
         # A bordered box (callout, question header) is a 1-column "table"; only real grids count
-        if len(rows) >= 2 and max(len(r) for r in rows) >= 2:
+        if rows and max(len(r) for r in rows) >= 2:
             grids.append((table.bbox, rows))
     return grids
 
 
-def _take_tables(raw_lines: List[List[_Char]], grids, height: float) -> List[Any]:
-    """`raw_lines` with the lines inside each grid replaced by the grid's rows, as table RichLines."""
+def _without_lone_rows(grids, before, after) -> List[Any]:
+    """Leaves out grids of one row, unless they line up with the table ending the page before or opening the next."""
+    def fit(a, b) -> bool:
+        first, second = column_edges(*a), column_edges(*b)
+        return map_columns(first, second) is not None or map_columns(second, first) is not None
+
+    return [g for i, g in enumerate(grids) if len(g[1]) >= 2
+            or (i == 0 and before and fit(before[-1], g)) or (i == len(grids) - 1 and after and fit(g, after[0]))]
+
+
+def table_lines(grid: TableGrid, x: float, y: float, size: float) -> List[RichLine]:
     from app.pipeline.docling_ocr_extractor import rows_to_markdown
 
+    return [RichLine(row, [False] * len(row), [x] * len(row), y - i, size, table=True, grid=grid)
+            for i, row in enumerate(rows_to_markdown(grid.rows).split("\n"))]
+
+
+def join_tables(first: TableGrid, second: TableGrid) -> Optional[TableGrid]:
+    """One table from its pieces on two pages; None when their column lines differ."""
+    edges = max(first.edges, second.edges, key=len)
+    rows: List[List[List[str]]] = []
+    for piece in (first, second):
+        places = map_columns(piece.edges, edges)
+        if places is None:
+            return None
+        rows.append([[row[places.index(j)] if j in places else "" for j in range(len(edges) - 1)] for row in piece.rows])
+    joined = TableGrid(edges, rows[0] + without_repeated_header(*rows))
+    return joined if is_table(joined.rows) else None
+
+
+def _take_tables(raw_lines: List[List[_Char]], grids, height: float, dots: Sequence[Tuple[float, float]] = ()) -> List[Any]:
+    """`raw_lines` with the lines inside each grid replaced by the grid's rows, as table RichLines.
+
+    A single row stays a candidate: whether it continues a table is settled when all pages are read.
+    """
     def inside(c: _Char, box) -> bool:
         return box[0] - 1 <= c.x <= box[2] + 1 and box[1] <= height - c.y <= box[3]
 
@@ -202,7 +243,8 @@ def _take_tables(raw_lines: List[List[_Char]], grids, height: float) -> List[Any
         outside: List[Any] = []
         first: Optional[int] = None
         letters: List[_Char] = []
-        lost = False
+        taken: List[List[_Char]] = []
+        lost = beside = False
         for item in items:
             if isinstance(item, RichLine) or not any(inside(c, box) for c in item if not c.generated):
                 outside.append(item)
@@ -225,24 +267,24 @@ def _take_tables(raw_lines: List[List[_Char]], grids, height: float) -> List[Any
                 letters.append(c)
             if first is None:
                 first = len(outside)
+            taken.append(item)
             if any(not c.text.isspace() for c in rest):
+                beside = True
                 outside.append(rest)
         # Never at the price of text: a letter without a cell, or a question starting inside, keeps the lines
         if first is None or lost or any(_QUESTION_START.match(t.strip()) for row in texts for t in row):
             continue
-        markdown = rows_to_markdown(texts)
-        table_rows = markdown.split("\n") if markdown else []
-        if len(table_rows) < 3 or table_rows[0].count("|") < 3:  # a header, the rule below it and a row
-            continue
+        grid = TableGrid(column_edges(box, rows), [list(clean_row(row)) for row in texts])
+        if not is_table(grid.rows):
+            if len(rows) > 1 or beside or not letters:
+                continue
+            grid.loose = _build_lines(taken, dots)
         size = statistics.median(c.size for c in letters) or 1.0
-        items = outside[:first] + [
-            RichLine(row, [False] * len(row), [box[0]] * len(row), height - box[1] - i, size, table=True)
-            for i, row in enumerate(table_rows)
-        ] + outside[first:]
+        items = outside[:first] + table_lines(grid, box[0], height - box[1], size) + outside[first:]
     return items
 
 
-def _build_lines(raw_lines: List[Any], dots: List[Tuple[float, float]]) -> List[RichLine]:
+def _build_lines(raw_lines: List[Any], dots: Sequence[Tuple[float, float]]) -> List[RichLine]:
     lines: List[RichLine] = []
     lone_bullets: List[Tuple[float, float]] = []
     for chars in raw_lines:
@@ -302,7 +344,8 @@ def read_rich_pages(pdf_path: str, tables: bool = False) -> List[RichPage]:
     """Every text line of the PDF with its bold letters and bullets, in reading order.
 
     With `tables`, drawn grids become markdown table rows instead of loose lines, as the English
-    extractor writes them (`extract_digital_layout`).
+    extractor writes them (`extract_digital_layout`). A row alone on its page that lines up with a table on
+    the page beside it is given as a table of one row; `TableGrid.loose` has its plain lines.
     """
     import pypdfium2 as pdfium
 
@@ -312,6 +355,20 @@ def read_rich_pages(pdf_path: str, tables: bool = False) -> List[RichPage]:
     pdf = pdfium.PdfDocument(decoder.pdf_bytes if decoder else data)
     plumber = None
     pages: List[RichPage] = []
+    waiting = None  # the page read last: its tables are settled once the next page's are known
+    before: List[Any] = []
+
+    def finish(after: List[Any]) -> None:
+        nonlocal waiting, before
+        if waiting is None:
+            return
+        number, height, lines, grids, dots = waiting
+        kept = _without_lone_rows(grids, before, after)
+        if kept:
+            lines = _take_tables(lines, kept, height, dots)
+        pages.append(RichPage(number, height, _build_lines(lines, dots)))
+        waiting, before = None, grids
+
     try:
         for index in range(len(pdf)):
             page = pdf[index]
@@ -336,13 +393,13 @@ def read_rich_pages(pdf_path: str, tables: bool = False) -> List[RichPage]:
                           for c in source.chars if c["text"] != " "]
                 raw_lines = [_drop_repeated_clusters(_drop_false_spaces(line, glyphs)) for line in raw_lines]
             raw_lines = [_compose(l) for l in raw_lines]
-            if grids:
-                raw_lines = _take_tables(raw_lines, grids, page.get_height())
             if plumber is not None:
                 plumber.pages[index].close()
-            pages.append(RichPage(index + 1, page.get_height(), _build_lines(raw_lines, _small_dots(page))))
+            finish(after=grids)
+            waiting = (index + 1, page.get_height(), raw_lines, grids, _small_dots(page))
             textpage.close()
             page.close()
+        finish(after=[])
     finally:
         pdf.close()
         if plumber is not None:

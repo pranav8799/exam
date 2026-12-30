@@ -14,6 +14,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from PIL import Image
 
 from app.config.logger import setup_logger
+from app.pipeline.table_parts import column_edges, is_table, map_columns, text_columns, without_repeated_header
 
 logger = setup_logger("DoclingOcrExtractor")
 
@@ -45,10 +46,11 @@ def table_marker(tbl_id: int) -> str:
     return f"<!-- TABLE id={tbl_id} -->"
 
 
-def rows_to_markdown(rows: List[List[Optional[str]]], header: bool = True) -> str:
+def rows_to_markdown(rows: List[List[Optional[str]]], header: bool = True, columns: Optional[List[int]] = None) -> str:
     """GFM table from extracted cell rows (first row is the header); empty rows/columns dropped.
 
-    With header=False only body rows are produced, for a table continued from the previous page.
+    With header=False only body rows are produced, for a table continued from the previous page,
+    and `columns` are the ones that table has (a column may be empty in the rows left for this page).
     """
     def cell(v: Optional[str]) -> str:
         return re.sub(r"\s+", " ", (v or "")).strip().replace("|", "\\|")
@@ -58,7 +60,7 @@ def rows_to_markdown(rows: List[List[Optional[str]]], header: bool = True) -> st
         return ""
     width = max(len(r) for r in grid)
     grid = [r + [""] * (width - len(r)) for r in grid]
-    keep = [c for c in range(width) if any(r[c] for r in grid)]
+    keep = columns if columns is not None else [c for c in range(width) if any(r[c] for r in grid)]
     grid = [[r[c] for c in keep] for r in grid]
     if not keep:
         return ""
@@ -68,15 +70,10 @@ def rows_to_markdown(rows: List[List[Optional[str]]], header: bool = True) -> st
     return "\n".join([body[0], "|" + "---|" * len(keep)] + body[1:])
 
 
-def _markdown_table_columns(md: str) -> int:
-    first = md.split("\n", 1)[0].strip()
-    return len(re.findall(r"(?<!\\)\|", first)) - 1
-
-
 def _furniture_key(text: str, ignore_page_number: bool = True) -> str:
     key = re.sub(r"\s+", " ", text).strip().lower()
-    # A trailing page number ("... Mentorship 9") must not make every page's header unique
-    return re.sub(r"\d+\s*$", "#", key) if ignore_page_number else key
+    # A trailing page number ("... Mentorship 9", "... 9/126") must not make every page's header unique
+    return re.sub(r"\d+(?:\s*/\s*\d+)?\s*$", "#", key) if ignore_page_number else key
 
 
 def _line_segments(line: Dict[str, Any], gap_pt: float = 20.0) -> List[str]:
@@ -170,6 +167,49 @@ def _inside(obj: Dict[str, Any], bbox: Tuple[float, float, float, float]) -> boo
     return x0 <= cx <= x1 and top <= cy <= bottom
 
 
+def _continued_rows(first: List[List[Optional[str]]], rows: List[List[Optional[str]]]) -> Optional[str]:
+    """`rows` as more rows of the table that starts with `first`; None when they have other columns."""
+    rows = without_repeated_header(first, rows)
+    columns, mine = text_columns(first), text_columns(rows)
+    if len(first[0]) == len(rows[0] if rows else first[0]) and set(mine) <= set(columns):
+        return rows_to_markdown(rows, header=False, columns=columns)
+    return rows_to_markdown(rows, header=False) if len(mine) == len(columns) else None
+
+
+def _tables_on_pages(pages, pages_lines, furniture: set) -> List[List[Tuple[Any, List[List[Optional[str]]]]]]:
+    """(box, rows) of the drawn tables of each page, with a table's single row left alone on a page."""
+    found: List[List[Tuple[Any, Any, Any]]] = []
+    for page in pages:
+        # A bordered box (callout, question header) is a 1-column "table"; only real grids count
+        tables = [(tbl, tbl.bbox, tbl.extract()) for tbl in page.find_tables()]
+        found.append([t for t in tables if t[2] and max(len(r) for r in t[2]) >= 2])
+
+    def content_edges(p: int) -> List[Tuple[float, float]]:
+        """(top, bottom) of the text lines and pictures of a page, without its running header and footer."""
+        furniture_idx = _edge_furniture_indexes(pages_lines[p], furniture)
+        return [(l["top"], l["bottom"]) for i, l in enumerate(pages_lines[p]) if i not in furniture_idx] + [
+            (img["top"], img["bottom"]) for img in pages[p].images if img["bottom"] - img["top"] >= MIN_PICTURE_SIDE_PT]
+
+    def continues(p: int) -> bool:
+        """Whether the last table of page p goes on as the first one of the next page, with nothing between."""
+        if not (0 <= p < len(pages) - 1 and found[p] and found[p + 1]):
+            return False
+        (above, box, rows), (below, next_box, next_rows) = found[p][-1], found[p + 1][0]
+        if not is_table(rows + next_rows) or _continued_rows(rows, next_rows) is None:
+            return False
+        edges = [column_edges(t.bbox, [row.cells for row in t.rows]) for t in (above, below)]
+        if len(edges[0]) != len(edges[1]) or map_columns(*edges) is None:
+            return False
+        return not any(top >= box[3] - 1 for top, _ in content_edges(p)) and not any(
+            bottom <= next_box[1] + 1 for _, bottom in content_edges(p + 1))
+
+    return [
+        [(box, rows) for n, (_, box, rows) in enumerate(tables) if len(rows) >= 2
+         or (n == 0 and continues(p - 1)) or (n == len(tables) - 1 and continues(p))]
+        for p, tables in enumerate(found)
+    ]
+
+
 def extract_digital_layout(pdf_path: str, pypdf_texts: List[str]) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Markdown for a PDF with a text layer, keeping tables (as GFM) and pictures (as markers) in place.
 
@@ -187,10 +227,12 @@ def extract_digital_layout(pdf_path: str, pypdf_texts: List[str]) -> Tuple[str, 
     # Table that ended the previous page: a page that opens with a table of the same width
     # continues it, so its rows join that table (same entry, no new header or marker)
     prev_page_table_id: Optional[int] = None
+    first_rows: Dict[int, List[List[Optional[str]]]] = {}  # each table's rows on the page where it starts
 
     with pdfplumber.open(pdf_path) as pdf:
         pages_lines = [page.extract_text_lines(return_chars=True) for page in pdf.pages]
         furniture = detect_page_furniture(pages_lines)
+        page_tables = _tables_on_pages(pdf.pages, pages_lines, furniture)
 
         for idx, page in enumerate(pdf.pages):
             page_no = idx + 1
@@ -198,13 +240,10 @@ def extract_digital_layout(pdf_path: str, pypdf_texts: List[str]) -> Tuple[str, 
             furniture_idx = _edge_furniture_indexes(lines, furniture)
 
             found_tables = []
-            for tbl in page.find_tables():
-                rows = tbl.extract()
-                # A bordered box (callout, question header) is a 1-column "table"; only real grids count
-                if len(rows) >= 2 and max((len(r) for r in rows), default=0) >= 2:
-                    md = rows_to_markdown(rows)
-                    if md:
-                        found_tables.append((tbl.bbox, md, rows))
+            for bbox, rows in page_tables[idx]:
+                md = rows_to_markdown(rows)
+                if md:
+                    found_tables.append((bbox, md, rows))
 
             found_pictures = []
             for img in page.images:
@@ -233,17 +272,16 @@ def extract_digital_layout(pdf_path: str, pypdf_texts: List[str]) -> Tuple[str, 
             scaled = lambda b: [round(v * DIGITAL_RENDER_SCALE, 1) for v in b]
             first_text_top = min((top for top, _ in items), default=float("inf"))
             for bbox, md, rows in found_tables:
-                continues = (
-                    prev_page_table_id is not None
-                    and bbox[1] < first_text_top
-                    and _markdown_table_columns(md) == _markdown_table_columns(tables[prev_page_table_id]["markdown"])
-                )
-                if continues:
-                    md = rows_to_markdown(rows, header=False)
-                    tables[prev_page_table_id]["markdown"] += "\n" + md
-                    items.append((bbox[1], f"\n{md}\n", prev_page_table_id))
+                more = None
+                if prev_page_table_id is not None and bbox[1] < first_text_top:
+                    more = _continued_rows(first_rows[prev_page_table_id], rows)
+                if more is not None:
+                    if more:
+                        tables[prev_page_table_id]["markdown"] += "\n" + more
+                    items.append((bbox[1], f"\n{more}\n", prev_page_table_id))
                     continue
                 tbl_id = len(tables)
+                first_rows[tbl_id] = rows
                 tables.append({"id": tbl_id, "page_no": page_no, "bbox": scaled(bbox), "markdown": md, "self_ref": ""})
                 items.append((bbox[1], f"\n{table_marker(tbl_id)}\n{md}\n", tbl_id))
             for bbox in found_pictures:
