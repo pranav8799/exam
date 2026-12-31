@@ -142,11 +142,15 @@ function findTranslatedQuestionText(q: any, cleanLang: string): string {
   return raw;
 }
 
-/** The English text from the question's translations ('' when not included). */
-function englishTranslationText(q: any): string {
-  const eng = q?.translations?.ENGLISH || q?.translations?.en;
+/** The English entry of a question's, option's or passage's translations ('' when not included). */
+function englishTranslationText(translations: any): string {
+  const eng = translations?.ENGLISH || translations?.en || translations?.English;
   if (typeof eng === 'string') return eng;
-  return eng?.text || eng?.question_text || '';
+  return eng?.text || eng?.question_text || eng?.option_text || eng?.passage_text || '';
+}
+
+function isEnglish(cleanLang: string): boolean {
+  return cleanLang === 'en' || cleanLang === 'english';
 }
 
 /**
@@ -155,40 +159,32 @@ function englishTranslationText(q: any): string {
  */
 export function isQuestionShownInEnglish(q: any, lang: string): boolean {
   const cleanLang = (lang || 'en').trim().toLowerCase();
-  if (!q || cleanLang === 'en' || cleanLang === 'english') return false;
+  if (!q || isEnglish(cleanLang)) return false;
   const translated = findTranslatedQuestionText(q, cleanLang).trim();
   if (!translated) return true;
-  const english = englishTranslationText(q).trim();
+  const english = englishTranslationText(q.translations).trim();
   return !!english && translated === english;
 }
 
+// `text` is in the language the question was loaded in, which is not always English, so for English the
+// three helpers below read the English translation first and use `text` only when there is none.
 export function getQuestionText(q: any, lang: string): string {
   if (!q) return '';
   const cleanLang = (lang || 'en').trim().toLowerCase();
-  let raw = '';
-
-  if (cleanLang !== 'en' && cleanLang !== 'english') {
-    raw = findTranslatedQuestionText(q, cleanLang);
-  }
-
-  if (!raw) {
-    raw = q.text || q.question_text || '';
-    if (!raw && q.translations) {
-      const eng = q.translations.ENGLISH || q.translations.en;
-      if (typeof eng === 'string') raw = eng;
-      else if (eng?.text) raw = eng.text;
-      else if (eng?.question_text) raw = eng.question_text;
-    }
-  }
-  return cleanQuestionTextBody(raw);
+  const english = englishTranslationText(q.translations);
+  const raw = isEnglish(cleanLang) ? english : findTranslatedQuestionText(q, cleanLang);
+  return cleanQuestionTextBody(raw || q.text || q.question_text || english);
 }
 
 export function getPassageText(q: any, lang: string): string | null {
   if (!q) return null;
   const cleanLang = (lang || 'en').trim().toLowerCase();
+  const english = englishTranslationText(q.passage_translations);
   let raw: string | null = null;
 
-  if (cleanLang !== 'en' && cleanLang !== 'english') {
+  if (isEnglish(cleanLang)) {
+    raw = english;
+  } else {
     const langOpt = getLanguageOption(cleanLang);
     const enumName = langOpt?.enumName || cleanLang.toUpperCase();
     const upper = cleanLang.toUpperCase();
@@ -211,15 +207,7 @@ export function getPassageText(q: any, lang: string): string | null {
     }
   }
 
-  if (!raw) {
-    raw = q.passage_text || null;
-    if (!raw && q.passage_translations) {
-      const engPt = q.passage_translations.ENGLISH || q.passage_translations.en;
-      if (typeof engPt === 'string') raw = engPt;
-      else if (engPt?.passage_text) raw = engPt.passage_text;
-    }
-  }
-  return raw;
+  return raw || q.passage_text || english || null;
 }
 
 function cleanOptionLabel(rawLabel: string, index: number): string {
@@ -240,9 +228,12 @@ function cleanOptionText(rawText: string, label?: string): string {
 export function getOptionText(opt: any, lang: string, optIdx?: number, q?: any): string {
   if (!opt) return `Option ${String.fromCharCode(65 + (optIdx || 0))}`;
   const cleanLang = (lang || 'en').trim().toLowerCase();
+  const english = englishTranslationText(opt.translations);
   let rawText = '';
 
-  if (cleanLang !== 'en' && cleanLang !== 'english') {
+  if (isEnglish(cleanLang)) {
+    rawText = english;
+  } else {
     const langOpt = getLanguageOption(cleanLang);
     const enumName = langOpt?.enumName || cleanLang.toUpperCase();
     const upper = cleanLang.toUpperCase();
@@ -301,15 +292,7 @@ export function getOptionText(opt: any, lang: string, optIdx?: number, q?: any):
     }
   }
 
-  if (!rawText) {
-    rawText = opt.text || opt.option_text || '';
-    if (!rawText && opt.translations) {
-      const engOt = opt.translations.ENGLISH || opt.translations.en || opt.translations.English;
-      if (typeof engOt === 'string') rawText = engOt;
-      else if (engOt?.text) rawText = engOt.text;
-      else if (engOt?.option_text) rawText = engOt.option_text;
-    }
-  }
+  if (!rawText) rawText = opt.text || opt.option_text || english;
 
   if (!rawText) {
     rawText = `Option ${String.fromCharCode(65 + (optIdx || 0))}`;
