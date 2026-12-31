@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { QuestionSolutionData } from '../components/exam/QuestionSolutionMarkdownCard';
 import type { QuestionOut } from '../types/exam';
 import { guardedFetch } from '../utils/apiGuard';
 
@@ -151,4 +152,53 @@ export function useSimilarQuestions(
   // Safety net only: the server already left these out
   const similar = (key ? cache[key] || [] : []).filter((q) => !excludeIds.has(String(q.question_id)));
   return { similar, isLoading: key !== null && loadingKey === key };
+}
+
+/**
+ * Solutions of the similar questions a student has answered, in the session's language.
+ * Kept per question and language, so switching language shows the explanation in the new one.
+ */
+export function useSimilarSolutions(language: string | undefined): {
+  solutions: Record<string, QuestionSolutionData>;
+  solutionLoading: Record<string, boolean>;
+  loadSolution: (questionId: number | string) => void;
+} {
+  const lang = language || 'en';
+  const [byLanguage, setByLanguage] = useState<Record<string, Record<string, QuestionSolutionData>>>({});
+  const [loadingKeys, setLoadingKeys] = useState<Record<string, boolean>>({});
+  const answeredIds = useRef(new Set<string>());
+  /** `lang:questionId` already loaded or on its way */
+  const requested = useRef(new Set<string>());
+
+  const loadSolution = async (questionId: number | string) => {
+    const id = String(questionId);
+    const key = `${lang}:${id}`;
+    answeredIds.current.add(id);
+    if (requested.current.has(key)) return;
+    requested.current.add(key);
+    setLoadingKeys((prev) => ({ ...prev, [key]: true }));
+    try {
+      const res = await fetch(`/api/v1/questions/${id}/solution?language=${encodeURIComponent(lang)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: QuestionSolutionData = await res.json();
+      setByLanguage((prev) => ({ ...prev, [lang]: { ...prev[lang], [id]: data } }));
+    } catch (err) {
+      requested.current.delete(key);
+      console.warn('Similar question solution fetch failed:', err);
+    } finally {
+      setLoadingKeys((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
+  useEffect(() => {
+    answeredIds.current.forEach((id) => loadSolution(id));
+  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Until this language's solution arrives, another language's keeps the right/wrong marking on the options
+  const solutions: Record<string, QuestionSolutionData> = Object.assign({}, ...Object.values(byLanguage), byLanguage[lang]);
+  const solutionLoading: Record<string, boolean> = {};
+  answeredIds.current.forEach((id) => {
+    solutionLoading[id] = !!loadingKeys[`${lang}:${id}`];
+  });
+  return { solutions, solutionLoading, loadSolution };
 }

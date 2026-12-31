@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Layers } from 'lucide-react';
-import { useSimilarQuestions } from '../../services/similarQuestionService';
-import { QuestionSolutionData } from './QuestionSolutionMarkdownCard';
+import { useSimilarQuestions, useSimilarSolutions } from '../../services/similarQuestionService';
 import { RecommendationSkeletonCard } from './RecommendationSkeletonCard';
 import { RecommendedQuestionCard } from './RecommendedQuestionCard';
 
@@ -21,24 +20,7 @@ export function SimilarQuestionsSection({ questionId, language = 'en' }: Similar
   const { similar, isLoading } = useSimilarQuestions(questionId, language, noExclusions, true);
   const [expandedId, setExpandedId] = useState<number | string | null>(null);
   const [answers, setAnswers] = useState<Record<string | number, number | string>>({});
-  const [solutions, setSolutions] = useState<Record<string | number, QuestionSolutionData>>({});
-  const [solutionLoading, setSolutionLoading] = useState<Record<string | number, boolean>>({});
-
-  const loadSolution = async (qId: number | string) => {
-    if (solutions[qId] || solutionLoading[qId]) return;
-    setSolutionLoading((prev) => ({ ...prev, [qId]: true }));
-    try {
-      const res = await fetch(`/api/v1/questions/${qId}/solution`);
-      if (res.ok) {
-        const data = await res.json();
-        setSolutions((prev) => ({ ...prev, [qId]: data }));
-      }
-    } catch (err) {
-      console.warn('Similar question solution fetch failed:', err);
-    } finally {
-      setSolutionLoading((prev) => ({ ...prev, [qId]: false }));
-    }
-  };
+  const { solutions, solutionLoading, loadSolution } = useSimilarSolutions(language);
 
   if (!isLoading && similar.length === 0) return null;
 

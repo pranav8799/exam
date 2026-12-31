@@ -33,6 +33,7 @@ import { availableQuestionYears } from '../utils/examYears';
 import { guardedFetch } from '../utils/apiGuard';
 import {
   useSimilarQuestions,
+  useSimilarSolutions,
 } from '../services/similarQuestionService';
 import { parseTaxonomyParam, formatTaxonomyParam, parseYearParam } from '../utils/taxonomyParam';
 
@@ -524,13 +525,7 @@ export function StudentPracticeExamPage() {
   // Similar-questions panel state (the cards come from useSimilarQuestions below)
   const [expandedRecId, setExpandedRecId] = useState<number | string | null>(null);
   const [recUserResponses, setRecUserResponses] = useState<Record<string, number | string>>({});
-  const [recSolutions, setRecSolutions] = useState<Record<string | number, QuestionSolutionData>>(
-    {},
-  );
   const [practiceSolutions, setPracticeSolutions] = useState<Record<string | number, QuestionSolutionData>>(
-    {},
-  );
-  const [recSolutionLoading, setRecSolutionLoading] = useState<Record<string | number, boolean>>(
     {},
   );
   const [isSolutionLoading, setIsSolutionLoading] = useState(false);
@@ -574,6 +569,11 @@ export function StudentPracticeExamPage() {
     language,
     sessionQuestionIds,
   );
+  const {
+    solutions: recSolutions,
+    solutionLoading: recSolutionLoading,
+    loadSolution: fetchRecommendationSolution,
+  } = useSimilarSolutions(language);
 
   // Handler to toggle recommended question accordion (NEVER touches the center card)
   const handleSelectRecommendation = (recQ: QuestionOut) => {
@@ -603,23 +603,6 @@ export function StudentPracticeExamPage() {
       setActiveQuestion(recQ);
       return next;
     });
-  };
-
-  // Fetches the full comprehensive solution for a recommended question (once per question)
-  const fetchRecommendationSolution = async (qId: number | string) => {
-    if (recSolutions[qId] || recSolutionLoading[qId]) return;
-    setRecSolutionLoading((prev) => ({ ...prev, [qId]: true }));
-    try {
-      const res = await fetch(`/api/v1/questions/${qId}/solution`);
-      if (res.ok) {
-        const data = await res.json();
-        setRecSolutions((prev) => ({ ...prev, [qId]: data }));
-      }
-    } catch (err) {
-      console.warn('Rec solution fetch error:', err);
-    } finally {
-      setRecSolutionLoading((prev) => ({ ...prev, [qId]: false }));
-    }
   };
 
   // Records the user's answer for a recommended question and kicks off its solution fetch
