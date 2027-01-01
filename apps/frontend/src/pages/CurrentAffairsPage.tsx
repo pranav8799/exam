@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { StudentLayout } from '../components/student/StudentLayout';
+import { MarkdownText } from '../components/common/MarkdownText';
 import { Spinner } from '../components/common/Spinner';
 import {
   CurrentAffairIndexItem,
@@ -157,9 +158,22 @@ const unwrap = (t: string) => {
   }
   return s;
 };
-/** Explanations: one paragraph per section ("◆ …", "Option (A): …"), no mid-sentence breaks. */
-const tidyExplanation = (t: string) =>
-  t.replace(/\s+/g, ' ').replace(/\s*(◆|Option \([A-D]\):)/g, '\n$1').trim();
+const TABLE = /^\s*\|?\s*:?-{3,}:?\s*\|/m;
+const MARKDOWN = /\*\*|^\s*[-*+]\s|^#{1,6}\s/m;
+/** Section titles standing on their own line in older, plain-text explanations */
+const SECTION_TITLE = /^[ \t]*(Concept \/ Background|Question Analysis|Must Know(?: \/ Related Facts)?)[ \t]*$/m;
+/** Explanations as markdown. Newer papers already store headings, bold and bullets, so they are kept as they
+ *  are. Older ones are plain text broken mid-sentence: one paragraph per section ("◆ …", "Option (A): …"). */
+const explanationMarkdown = (t: string) =>
+  MARKDOWN.test(t) || TABLE.test(t)
+    ? t.replace(/\r\n/g, '\n').trim()
+    : t
+        .split(SECTION_TITLE)
+        .map((part, i) => (i % 2 ? `**${part}**` : part.replace(/\s+/g, ' ').replace(/\s*(◆|Option \([A-D]\):)/g, '\n\n$1').trim()))
+        .filter(Boolean)
+        .join('\n\n');
+/** Longer explanations open folded, with a button to read the rest */
+const LONG_EXPLANATION = 500;
 
 const PQ_EXAM_KEY = 'examplanner-ca-pqex';
 const examName = (q: MiniQuestion) => q.exam_name || 'Other (exam not tagged)';
@@ -180,6 +194,7 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
   });
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, { picked: string; sol: MiniSolution | null }>>({});
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   // A day can hold ~90 cards: look PYQs up only when a card comes near the screen
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -265,7 +280,9 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
     const right = q.options.find(isRight);
     const gotIt = !!right && String(right.option_id) === ans?.picked;
     const raw = ans?.sol?.explanation?.detailed_solution?.trim();
-    const detail = raw ? tidyExplanation(raw) : '';
+    const detail = raw ? explanationMarkdown(raw) : '';
+    const long = detail.length > LONG_EXPLANATION;
+    const full = !!unfolded[q.question_id];
     const hasVerdict = !!ans?.sol && !!right;
     card = (
       <div className="ca-q">
@@ -273,7 +290,7 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
           <span>{[q.subject_name, q.topic_name, q.subtopic_name].filter(Boolean).join(' → ') || topic}</span>
           {(q.exam_name || q.source_year) && <span>{[q.exam_name, q.source_year].filter(Boolean).join(' ')}</span>}
         </div>
-        <p>{unwrap(q.text)}</p>
+        {TABLE.test(q.text) ? <MarkdownText text={q.text} /> : <p>{unwrap(q.text)}</p>}
         {q.options.map((o, j) => {
           let cls = 'ca-o';
           if (hasVerdict) cls += isRight(o) ? ' right' : String(o.option_id) === ans!.picked ? ' wrong' : ' dim';
@@ -286,8 +303,22 @@ function TopicPyqs({ article }: { article: CurrentAffairItem }) {
         {ans && !ans.sol && <div className="ca-none">Checking…</div>}
         {hasVerdict && (
           <div className="ca-ex">
-            <b>{gotIt ? 'Correct. ' : `Correct answer: ${right!.option_label}. `}</b>
-            {detail ? (detail.length > 500 ? `${detail.slice(0, 500)}…` : detail) : null}
+            <b>{gotIt ? 'Correct.' : `Correct answer: ${right!.option_label}.`}</b>
+            {detail && (
+              <div className={long && !full ? 'ca-ex-t folded' : 'ca-ex-t'}>
+                <MarkdownText text={detail} />
+              </div>
+            )}
+            {long && (
+              <button
+                type="button"
+                className="ca-ex-more"
+                aria-expanded={full}
+                onClick={() => setUnfolded((u) => ({ ...u, [q.question_id]: !full }))}
+              >
+                {full ? 'Show less ▴' : 'Read full explanation ▾'}
+              </button>
+            )}
           </div>
         )}
       </div>

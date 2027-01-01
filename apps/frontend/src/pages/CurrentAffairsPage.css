@@ -254,7 +254,22 @@
 .ca-o.right { border-color: var(--ca-ok); background: #1f9d5522; }
 .ca-o.wrong { border-color: var(--ca-bad); background: #d93c4222; }
 .ca-o.dim { opacity: 0.55; }
-.ca-ex { font-size: 13px; color: var(--ca-muted); margin-top: 8px; white-space: pre-line; }
+.ca-q .rich-text table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
+.ca-q .rich-text th,
+.ca-q .rich-text td { border: 1px solid var(--ca-line); padding: 5px 9px; text-align: left; }
+.ca-q .rich-text > * + p { margin-top: 10px; }
+.ca-ex { font-size: 13px; color: var(--ca-muted); margin-top: 8px; }
+.ca-ex .rich-text { margin-top: 6px; overflow-wrap: anywhere; }
+.ca-ex .rich-text p { font-size: inherit; font-weight: 400; line-height: 1.55; color: inherit; }
+.ca-ex .rich-text strong { color: var(--ca-text); }
+.ca-ex-t.folded {
+  max-height: 230px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 75%, transparent);
+  mask-image: linear-gradient(#000 75%, transparent);
+}
+.ca-ex-more { background: none; border: none; padding: 6px 0 0; font: inherit; font-weight: 600; color: var(--ca-blue); cursor: pointer; }
+.dark .ca-ex-more { color: var(--ca-text); }
 
 /* ── Month navigation (Prelims Facts, Mains Analysis, One-liners) ── */
 .ca-mnav { display: flex; align-items: center; gap: 8px; margin: 14px 0 10px; }
